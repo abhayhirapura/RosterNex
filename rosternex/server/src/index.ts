@@ -7,8 +7,8 @@ async function main() {
     await connectDb();
     console.log('[rosternex] connected to MongoDB');
     const app = createApp();
-    app.listen(env.port, () => {
-      console.log(`[rosternex] API listening on http://localhost:${env.port}`);
+    app.listen(env.port, '0.0.0.0', () => {
+      console.log(`[rosternex] API listening on 0.0.0.0:${env.port}`);
     });
   } catch (err) {
     console.error('[rosternex] failed to start', err);
