@@ -520,6 +520,16 @@ export async function seed(): Promise<void> {
     { upsert: true }
   );
 
+  /* Generate demo rosters so a fresh clone has ready-to-view schedules */
+  const { generateRosterForMonth } = await import('../services/rosterService.js');
+  for (const [year, month] of [
+    [2026, 12],
+    [2027, 2],
+  ] as const) {
+    await generateRosterForMonth(year, month);
+    console.log(`[seed] generated roster ${year}-${String(month).padStart(2, '0')}`);
+  }
+
   const counts = {
     activeEmployees: await Employee.countDocuments({ status: 'active' }),
     inactiveEmployees: await Employee.countDocuments({ status: 'inactive' }),

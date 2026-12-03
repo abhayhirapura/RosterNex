@@ -182,8 +182,8 @@ test.describe('management pages', () => {
   test('audit log records roster activity', async ({ page }) => {
     await page.goto('/audit');
     await expect(page.getByRole('heading', { name: 'Audit log' })).toBeVisible();
-    await page.getByLabel('Action').selectOption('roster.status');
-    await expect(page.getByRole('cell', { name: 'roster.status' }).first()).toBeVisible({ timeout: 15_000 });
+    await page.getByLabel('Action').selectOption('roster.generate');
+    await expect(page.getByRole('cell', { name: 'roster.generate' }).first()).toBeVisible({ timeout: 15_000 });
   });
 });
 

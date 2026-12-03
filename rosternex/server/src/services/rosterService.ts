@@ -153,6 +153,12 @@ export async function generateRosterForMonth(
   await recordVersion(roster._id.toString(), 'generated', user, roster.lastChangeSummary, {
     conflictsAfter: blocking + warning,
   });
+  await audit(user, 'roster.generate', 'MonthlyRoster', String(roster._id), null, {
+    year,
+    month,
+    blocking,
+    warning,
+  });
 
   return {
     roster,
