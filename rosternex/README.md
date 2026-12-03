@@ -3,6 +3,20 @@
 Production-quality full-stack application for scheduling D2C brand operations pods.
 Built for the Datastraw Tech Internship Assessment.
 
+## Live demo
+
+| Service | URL |
+|---------|-----|
+| Web app | https://rosternex.vercel.app |
+| API health | https://rosternex-api.onrender.com/api/health |
+| Source | https://github.com/abhayhirapura/RosterNex |
+
+Hosting: Vercel (client), Render free web service `rosternex-api` (Oregon), MongoDB Atlas
+free M0 (AWS `us-west-2`) in a dedicated `RosterNex` project. The Render free tier spins down
+after inactivity, so the first request may take ~50 seconds.
+
+Sign in with `manager@rosternex.demo` / `Demo@12345` (or the pod-lead/employee accounts below).
+
 ## Stack
 
 | Layer      | Technology |

@@ -70,12 +70,32 @@ Prepared before submission. Each item is verified by an automated test or a manu
 
 All suites green; `typecheck`, `lint` and `build` pass for both workspaces.
 
+## Live production deployment
+
+| Component | URL |
+|-----------|-----|
+| Web app | https://rosternex.vercel.app |
+| API health | https://rosternex-api.onrender.com/api/health |
+| Source | https://github.com/abhayhirapura/RosterNex |
+
+- Vercel (client) + Render free web service `rosternex-api` (Oregon) + MongoDB Atlas free M0
+  (`us-west-2`) in a dedicated `RosterNex` project.
+- Production smoke: **45/45 API checks** passed — health, three-role login, 30 employees /
+  25 brands / 5 pods, Dec 2026 100% coverage / 0 blocking / 66 warnings, Feb 2027 99.85% / 1
+  blocking, CSV export via query token, audit, RBAC 403s, workflow 409 guard, leave self-only
+  + decision flow, CORS allow/deny, Helmet headers, malformed JSON 400, oversized body 413,
+  NoSQL-injection 400, pagination cap.
+- Production browser smoke: **12/12 checks** — manager login → dashboard, company roster,
+  conflict warning filter, audit `roster.generate`, no client exceptions or 5xx, mobile
+  390×844 with no horizontal overflow and working burger navigation.
+- CI on `master` is green (typecheck, lint, 90 server tests, build, seed, 21 E2E).
+
 ## Deployment readiness
 
 - `npm run build` produces `server/dist` and `client/dist`.
 - CI workflow (`.github/workflows/ci.yml`) runs typecheck, lint, tests, build and E2E with a
   MongoDB service.
-- `docs/DEPLOYMENT.md` documents environment variables and hosting.
+- `docs/DEPLOYMENT.md` documents the live topology, environment variables and hosting.
 
 ## Fixes applied during this audit
 

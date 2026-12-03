@@ -3,6 +3,10 @@
 Full-stack, constraint-aware scheduling platform for D2C brand operations pods, built for the
 Datastraw Tech Internship Assessment.
 
+**Live demo:** https://rosternex.vercel.app · **API health:**
+https://rosternex-api.onrender.com/api/health · **Source:**
+https://github.com/abhayhirapura/RosterNex
+
 > The application lives in [`rosternex/`](./rosternex). See the full
 > [`project README`](./rosternex/README.md) for setup and the
 > [`docs/`](./rosternex/docs) folder for architecture, API, scheduling engine, sample data,

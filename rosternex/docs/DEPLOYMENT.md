@@ -1,5 +1,33 @@
 # Deployment
 
+## Live deployment
+
+| Component | Host | URL / config |
+|-----------|------|--------------|
+| Client | Vercel (CLI deploy) | https://rosternex.vercel.app |
+| API | Render free web service `rosternex-api`, Oregon | https://rosternex-api.onrender.com (`/api/health`) |
+| Database | MongoDB Atlas free M0, AWS `us-west-2` | Dedicated `RosterNex` project, DB `rosternex` |
+| Source | GitHub | https://github.com/abhayhirapura/RosterNex (branch `master`) |
+
+- Client build env: `VITE_API_URL=https://rosternex-api.onrender.com/api`.
+- Render build: `npm ci --include=dev && npm run build -w server` (dev deps are needed for
+  `tsc`; `NODE_ENV=production` would otherwise omit them).
+- Render start: `npm run start -w server`; the server binds `0.0.0.0:$PORT` and trusts the
+  single Render proxy so rate limiting sees the real client IP.
+- Render env: `NODE_ENV=production`, generated `JWT_SECRET`, `MONGODB_URI`,
+  `CORS_ORIGINS=https://rosternex.vercel.app`, `AUTH_RATE_LIMIT_MAX=60`, `RATE_LIMIT_MAX=3000`.
+- Atlas DB user: `rosternex_app` with `readWrite@rosternex` only. The project access list is
+  `0.0.0.0/0` because Render free-tier egress IPs are dynamic; the database is still
+  protected by a strong generated password and least-privilege role.
+- Seed: `MONGODB_URI="<atlas-uri>" npm run seed` (creates demo data plus Dec 2026 and Feb 2027
+  rosters). Re-running is idempotent; `FORCE=true` wipes and reseeds.
+
+Production verification (see `SUBMISSION_CHECKLIST.md`): 45/45 API checks and 12/12 browser
+checks passed against the live URLs, and GitHub Actions CI is green on `master`.
+
+> Render free services spin down after inactivity; the first request after idle can take
+> ~50 seconds.
+
 ## Production build
 
 ```bash
