@@ -5,6 +5,7 @@ coverage/
 .env
 .env.local
 .env.*.local
+!.env.example
 *.log
 .DS_Store
 .vite/
@@ -16,3 +17,4 @@ server/dist/
 client/dist/
 mongo-data/
 *.tsbuildinfo
+.vercel/
