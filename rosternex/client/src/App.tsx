@@ -31,10 +31,10 @@ function RequireAuth({ children }: { children: ReactNode }) {
 }
 
 const ROLE_ROUTES: Record<string, string[]> = {
-  employee: ['/my-roster', '/leaves', '/notifications', '/audit'],
+  employee: ['/my-roster', '/leaves', '/notifications'],
   podLead: [
     '/', '/roster', '/conflicts', '/leaves', '/assignments', '/employees', '/brands',
-    '/processes', '/pods', '/notifications', '/audit', '/my-roster',
+    '/processes', '/pods', '/notifications', '/my-roster',
   ],
 };
 

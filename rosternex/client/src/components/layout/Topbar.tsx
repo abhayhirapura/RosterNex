@@ -1,20 +1,18 @@
 import { useQuery } from '@tanstack/react-query';
 import { Bell, Moon, Sun, Menu } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import { api } from '../../lib/api';
+import { apiWithMeta } from '../../lib/api';
 import { useState } from 'react';
 
 export function Topbar({ onMenu }: { onMenu?: () => void }) {
-  const { data: notifications } = useQuery({
+  const { data } = useQuery({
     queryKey: ['notifications'],
-    queryFn: () => api<{ unread: number; length: number }[]>('/notifications').catch(() => [] as never),
+    queryFn: () =>
+      apiWithMeta<unknown[]>('/notifications').catch(() => ({ data: [] as unknown[], meta: {} })),
     refetchInterval: 60_000,
   });
-  const unread = (notifications as unknown as { meta?: { unread: number } }[])?.length
-    ? 0
-    : 0;
-  void notifications;
-  void unread;
+  const meta = (data?.meta ?? {}) as { unread?: number };
+  const unread = Number(meta.unread ?? 0);
 
   const [dark, setDark] = useState(() => localStorage.getItem('rosternex_theme') === 'dark');
 
@@ -52,6 +50,11 @@ export function Topbar({ onMenu }: { onMenu?: () => void }) {
           className="relative rounded-md p-2 text-muted-foreground hover:bg-muted"
         >
           <Bell className="h-4 w-4" />
+          {unread > 0 && (
+            <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-[9px] font-semibold text-destructive-foreground">
+              {unread > 9 ? '9+' : unread}
+            </span>
+          )}
         </Link>
       </div>
     </header>

@@ -119,7 +119,7 @@ export function Sidebar() {
         {!isManager && user?.role !== 'employee' && (
           <Item to="/notifications" icon={Bell} label="Notifications" />
         )}
-        <Item to="/audit" icon={ClipboardList} label="Audit Log" />
+        {isManager && <Item to="/audit" icon={ClipboardList} label="Audit Log" />}
       </nav>
 
       <div className="border-t border-border p-3">

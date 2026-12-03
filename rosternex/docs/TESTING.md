@@ -44,7 +44,7 @@ npm run test:e2e  # or: npx playwright test
 - `playwright.config.ts` (repo root of `rosternex/`) boots both servers:
   API on :4000 (tsx, memory-safe reuse) and Vite client on :5173 (`reuseExistingServer`
   in dev).
-- `e2e/tests/app.spec.ts` (~20 specs) drives real Chromium:
+- `e2e/tests/app.spec.ts` (21 specs) drives real Chromium:
   - login/logout, bad-credentials error
   - dashboard loads with metrics
   - all five roster views render rows; company view filters by pod/brand/search
@@ -54,6 +54,7 @@ npm run test:e2e  # or: npx playwright test
   - assignments list, employees/brands/pods/processes CRUD pages render
   - settings tabs (shifts/holidays/weekly-off), audit log action filter
   - RBAC: employee lands on `/my-roster`, manager routes blocked
+  - responsive 390×844 viewport: burger navigation works, page does not overflow
 - Selectors prefer roles/labels (`getByRole`, `getByLabel`) over CSS; dynamic lists use
   scoped locators to avoid `<option>` shadowing.
 

@@ -20,8 +20,8 @@ Built for the Datastraw Tech Internship Assessment.
 npm install
 
 # 2. Configure environment
-cp .env.example .env        # if present; .env already ships with dev defaults
-# required: MONGODB_URI, JWT_SECRET (both have dev fallbacks)
+cp .env.example .env        # dev defaults work out of the box
+# production: set a strong JWT_SECRET (>=32 chars) and your MONGODB_URI
 
 # 3. Seed demo data (idempotent — safe to re-run; FORCE=true wipes & reseeds)
 npm run seed
@@ -80,6 +80,7 @@ Open http://localhost:5173 and sign in with a demo account:
 - [docs/SAMPLE_DATA.md](docs/SAMPLE_DATA.md) — seeded demo dataset design
 - [docs/TESTING.md](docs/TESTING.md) — unit, integration and E2E strategy
 - [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) — running in production
+- [docs/SUBMISSION_CHECKLIST.md](docs/SUBMISSION_CHECKLIST.md) — audit + verification checklist
 
 ## Repository layout
 

@@ -36,12 +36,15 @@ export async function login(email: string, password: string) {
 export async function me(userId: string) {
   const user = await User.findById(userId).populate('employee', 'empCode name pod');
   if (!user || !user.active) throw AppError.unauthorized();
+  // `employee` is populated above, so derive the id from the referenced document
+  // rather than stringifying the object (which previously produced a debug string).
+  const employeeRef = user.employee as unknown as { _id?: unknown } | null;
   return {
     id: String(user._id),
     email: user.email,
     name: user.name,
     role: user.role,
-    employeeId: user.employee ? String(user.employee) : null,
+    employeeId: employeeRef?._id ? String(employeeRef._id) : null,
     employee: user.employee ?? null,
   };
 }

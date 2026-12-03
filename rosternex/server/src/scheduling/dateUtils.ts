@@ -24,6 +24,16 @@ export function parseDateString(ds: DateString): { year: number; month: number; 
   return { year: y, month: m, day: d };
 }
 
+/** True only for a real calendar date in strict `YYYY-MM-DD` form. */
+export function isValidDateString(ds: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(ds)) return false;
+  const { year, month, day } = parseDateString(ds);
+  if (!Number.isInteger(year) || !Number.isInteger(month) || !Number.isInteger(day)) return false;
+  if (month < 1 || month > 12) return false;
+  if (day < 1 || day > daysInMonth(year, month)) return false;
+  return true;
+}
+
 export function listMonthDates(year: number, month: number): DateString[] {
   const total = daysInMonth(year, month);
   const out: DateString[] = [];

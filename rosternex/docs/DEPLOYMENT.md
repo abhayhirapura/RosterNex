@@ -15,12 +15,12 @@ prerequisites for a correct deploy.
 
 | Variable | Required | Notes |
 |----------|----------|-------|
-| `MONGODB_URI` | yes (prod) | Any MongoDB 6+ (Atlas, replica set, or standalone) |
-| `JWT_SECRET` | yes | Long random string; dev fallback exists but must be overridden |
+| `MONGODB_URI` | yes (prod) | Any MongoDB 6+ (Atlas, replica set, or standalone). The server **refuses to start in production** without it. |
+| `JWT_SECRET` | yes (prod) | Strong unique value, ≥ 32 chars. The server **refuses weak/default secrets in production**. |
 | `PORT` | no | Default `4000` |
-| `CLIENT_ORIGIN` | yes (prod) | CORS allow-list, comma separated |
-| `RATE_LIMIT_MAX` / `AUTH_RATE_LIMIT_MAX` | no | Request budgets (defaults 5000 / 5000 after deploy hardening; auth default 50 if unset) |
-| `NODE_ENV` | yes | `production` disables dev error detail |
+| `CORS_ORIGINS` | yes (prod) | Comma-separated allow-list of browser origins |
+| `RATE_LIMIT_MAX` / `AUTH_RATE_LIMIT_MAX` | no | Request budgets (defaults 5000 / 30 if unset) |
+| `NODE_ENV` | yes | `production` disables dev error detail and enforces the secret checks |
 
 Seed first (idempotent): `npm run seed`.
 
@@ -43,10 +43,10 @@ nginx serving both.
 
 ## Checklist
 
-1. `MONGODB_URI` + strong `JWT_SECRET` + `NODE_ENV=production` set.
+1. `MONGODB_URI` + strong `JWT_SECRET` + `NODE_ENV=production` set (weak secrets abort startup).
 2. DB user has read/write on the roster database only.
 3. `npm run seed` executed once (or migrations applied).
 4. `npm run build && npm test` green before rollout.
 5. Reverse proxy forwards `/api` and serves the SPA with history fallback.
-6. Rate limits and CORS origins reviewed for the real domain.
+6. CORS origins and rate limits reviewed for the real domain.
 7. Log aggregation / uptime checks on `/api/health`.

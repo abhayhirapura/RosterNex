@@ -1,13 +1,12 @@
 import { useState, type ReactNode } from 'react';
 import { Sidebar } from './Sidebar';
 import { Topbar } from './Topbar';
-import { cn } from '../../lib/utils';
 
 export function AppShell({ children }: { children: ReactNode }) {
   const [mobileOpen, setMobileOpen] = useState(false);
   return (
     <div className="flex h-screen overflow-hidden bg-background">
-      <div className={cn('hidden lg:block', mobileOpen && 'block')}>
+      <div className="hidden lg:block">
         <Sidebar />
       </div>
       {mobileOpen && (

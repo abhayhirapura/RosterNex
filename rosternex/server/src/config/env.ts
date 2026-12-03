@@ -15,6 +15,19 @@ function required(name: string, fallback?: string): string {
   return v;
 }
 
+const isProduction = process.env.NODE_ENV === 'production';
+if (isProduction) {
+  const secret = process.env.JWT_SECRET ?? '';
+  if (secret.length < 32 || /change|dev-|secret-change/i.test(secret)) {
+    throw new Error(
+      'JWT_SECRET must be set to a strong, unique value (>= 32 chars) in production'
+    );
+  }
+  if (!process.env.MONGODB_URI) {
+    throw new Error('MONGODB_URI is required in production');
+  }
+}
+
 export const env = {
   nodeEnv: process.env.NODE_ENV || 'development',
   port: Number(process.env.PORT || 4000),

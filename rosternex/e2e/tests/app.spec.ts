@@ -199,5 +199,26 @@ test.describe('role restrictions', () => {
     await login(page, EMPLOYEE);
     await page.goto('/employees');
     await expect(page).toHaveURL(/\/my-roster/);
+    await expect(page.getByRole('link', { name: 'Audit Log' })).toHaveCount(0);
+  });
+});
+
+test.describe('responsive layout', () => {
+  test.use({ viewport: { width: 390, height: 844 } });
+
+  test('mobile: burger navigation works and the page does not overflow', async ({ page }) => {
+    await login(page, MANAGER);
+    await page.goto('/roster/company');
+    await expect(page.getByRole('heading', { name: /company-wise roster/i })).toBeVisible();
+
+    // The roster table scrolls inside its own container; the page itself must not.
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - document.documentElement.clientWidth
+    );
+    expect(overflow).toBeLessThanOrEqual(2);
+
+    await page.getByRole('button', { name: 'Open navigation' }).click();
+    await page.getByRole('link', { name: 'Conflict Center' }).click();
+    await expect(page.getByRole('heading', { name: 'Conflict center' })).toBeVisible();
   });
 });

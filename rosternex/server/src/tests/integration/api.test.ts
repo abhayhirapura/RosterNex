@@ -8,6 +8,7 @@ let mongod: MongoMemoryServer;
 let app: Express;
 let managerToken = '';
 let employeeToken = '';
+let leadToken = '';
 let rosterId = '';
 
 async function login(email: string, password = 'Demo@12345'): Promise<string> {
@@ -28,6 +29,7 @@ beforeAll(async () => {
   app = createApp();
   managerToken = await login('manager@rosternex.demo');
   employeeToken = await login('emp.cx@rosternex.demo');
+  leadToken = await login('lead.cx@rosternex.demo');
 }, 120_000);
 
 afterAll(async () => {
@@ -343,5 +345,149 @@ describe('audit trail', () => {
   it('blocks audit access for employees', async () => {
     const res = await request(app).get('/api/audit').set('Authorization', `Bearer ${employeeToken}`);
     expect(res.status).toBe(403);
+  });
+});
+
+describe('audit hardening', () => {
+  it('exports CSV when the token is supplied as a query param (browser download)', async () => {
+    const res = await request(app).get(
+      `/api/rosters/${rosterId}/export?token=${encodeURIComponent(managerToken)}`
+    );
+    expect(res.status).toBe(200);
+    expect(res.headers['content-type']).toContain('text/csv');
+  });
+
+  it('rejects out-of-range month requests', async () => {
+    const res = await request(app)
+      .get('/api/rosters/by-month?year=2026&month=13')
+      .set('Authorization', `Bearer ${managerToken}`);
+    expect(res.status).toBe(400);
+  });
+
+  it('regenerates a roster while preserving locked entries (no duplicate keys)', async () => {
+    const gen = await request(app)
+      .post('/api/rosters/generate')
+      .set('Authorization', `Bearer ${managerToken}`)
+      .send({ year: 2026, month: 11 });
+    expect(gen.status).toBe(201);
+    const id = gen.body.data.roster._id as string;
+
+    const list = await request(app)
+      .get('/api/rosters/by-month?year=2026&month=11')
+      .set('Authorization', `Bearer ${managerToken}`);
+    const entry = (list.body.data.entries as Array<Record<string, unknown>>).find(
+      (e) => e.status === 'working'
+    )!;
+    expect(entry).toBeTruthy();
+
+    const lock = await request(app)
+      .patch(`/api/rosters/${id}/entries/${entry._id}`)
+      .set('Authorization', `Bearer ${managerToken}`)
+      .send({ locked: true });
+    expect(lock.status).toBe(200);
+
+    const regen = await request(app)
+      .post('/api/rosters/generate')
+      .set('Authorization', `Bearer ${managerToken}`)
+      .send({ year: 2026, month: 11 });
+    expect(regen.status).toBe(201);
+
+    const after = await request(app)
+      .get('/api/rosters/by-month?year=2026&month=11')
+      .set('Authorization', `Bearer ${managerToken}`);
+    const preserved = (after.body.data.entries as Array<Record<string, unknown>>).filter(
+      (e) => e._id === entry._id
+    );
+    expect(preserved).toHaveLength(1);
+    expect(preserved[0].locked).toBe(true);
+  }, 120_000);
+
+  it('prevents employees from requesting leave for someone else', async () => {
+    const me = await request(app)
+      .get('/api/auth/me')
+      .set('Authorization', `Bearer ${employeeToken}`);
+    const selfId = me.body.data.employeeId as string;
+    const employees = await request(app)
+      .get('/api/employees?limit=200&status=active')
+      .set('Authorization', `Bearer ${managerToken}`);
+    const other = (employees.body.data as Array<{ _id: string }>).find((e) => e._id !== selfId)!;
+
+    const forbidden = await request(app)
+      .post('/api/leaves')
+      .set('Authorization', `Bearer ${employeeToken}`)
+      .send({ employee: other._id, startDate: '2026-12-28', endDate: '2026-12-29' });
+    expect(forbidden.status).toBe(403);
+
+    const own = await request(app)
+      .post('/api/leaves')
+      .set('Authorization', `Bearer ${employeeToken}`)
+      .send({ employee: selfId, startDate: '2026-12-28', endDate: '2026-12-29' });
+    expect(own.status).toBe(201);
+
+    const badDate = await request(app)
+      .post('/api/leaves')
+      .set('Authorization', `Bearer ${managerToken}`)
+      .send({ employee: selfId, startDate: '2026-02-30', endDate: '2026-03-02' });
+    expect(badDate.status).toBe(400);
+  });
+
+  it('scopes pod-lead entry edits to their own pod', async () => {
+    const leadMe = await request(app)
+      .get('/api/auth/me')
+      .set('Authorization', `Bearer ${leadToken}`);
+    const leadPod = String(leadMe.body.data.employee?.pod);
+    expect(leadPod).toBeTruthy();
+
+    const employees = await request(app)
+      .get('/api/employees?limit=200&status=active')
+      .set('Authorization', `Bearer ${managerToken}`);
+    const rows = employees.body.data as Array<{ _id: string; pod: { _id: string } }>;
+    const roster = await request(app)
+      .get('/api/rosters/by-month?year=2026&month=12')
+      .set('Authorization', `Bearer ${managerToken}`);
+    const entries = roster.body.data.entries as Array<{ _id: string; employee: string }>;
+    const entryFor = (predicate: (pod: string) => boolean) => {
+      for (const e of entries) {
+        const emp = rows.find((r) => r._id === e.employee);
+        if (emp && predicate(String(emp.pod._id))) return e;
+      }
+      return undefined;
+    };
+
+    const foreign = entryFor((pod) => pod !== leadPod);
+    const own = entryFor((pod) => pod === leadPod);
+    expect(foreign).toBeTruthy();
+    expect(own).toBeTruthy();
+
+    const denied = await request(app)
+      .patch(`/api/rosters/${rosterId}/entries/${foreign!._id}`)
+      .set('Authorization', `Bearer ${leadToken}`)
+      .send({ notes: 'cross-pod attempt' });
+    expect(denied.status).toBe(403);
+
+    const allowed = await request(app)
+      .patch(`/api/rosters/${rosterId}/entries/${own!._id}`)
+      .set('Authorization', `Bearer ${leadToken}`)
+      .send({ notes: 'same-pod note' });
+    expect(allowed.status).toBe(200);
+  });
+
+  it('prevents a pod lead from approving their own leave', async () => {
+    const leadMe = await request(app)
+      .get('/api/auth/me')
+      .set('Authorization', `Bearer ${leadToken}`);
+    const leadEmployeeId = leadMe.body.data.employeeId as string;
+
+    const created = await request(app)
+      .post('/api/leaves')
+      .set('Authorization', `Bearer ${managerToken}`)
+      .send({ employee: leadEmployeeId, startDate: '2027-01-05', endDate: '2027-01-06' });
+    expect(created.status).toBe(201);
+
+    const selfApprove = await request(app)
+      .post(`/api/leaves/${created.body.data._id}/decision`)
+      .set('Authorization', `Bearer ${leadToken}`)
+      .send({ status: 'approved' });
+    expect(selfApprove.status).toBe(403);
   });
 });

@@ -16,7 +16,20 @@ export function errorHandler(err: unknown, _req: Request, res: Response, _next: 
   if (err instanceof ZodError) {
     return fail(res, 400, 'VALIDATION_ERROR', 'Validation failed', err.flatten());
   }
-  const e = err as { code?: number; name?: string; message?: string };
+  const e = err as {
+    code?: number;
+    name?: string;
+    message?: string;
+    status?: number;
+    statusCode?: number;
+    type?: string;
+  };
+  if (e?.type === 'entity.too.large' || e?.status === 413 || e?.statusCode === 413) {
+    return fail(res, 413, 'PAYLOAD_TOO_LARGE', 'Request body is too large');
+  }
+  if (e?.type === 'entity.parse.failed' || (e?.name === 'SyntaxError' && e?.status === 400)) {
+    return fail(res, 400, 'INVALID_JSON', 'Malformed JSON body');
+  }
   if (e?.name === 'ValidationError') {
     return fail(res, 400, 'DB_VALIDATION_ERROR', e.message || 'Database validation failed');
   }

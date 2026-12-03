@@ -12,6 +12,7 @@ import { recommendBackups } from '../scheduling/backup.js';
 import type { EngineEntry, SchedContext, ValidationConflict } from '../scheduling/types.js';
 import { AppError } from '../utils/errors.js';
 import type { AuthUser } from '../middleware/auth.js';
+import { assertCanManageEmployee } from './accessService.js';
 import mongoose from 'mongoose';
 
 function oid(id?: string | null): mongoose.Types.ObjectId | null {
@@ -96,9 +97,9 @@ export async function generateRosterForMonth(
   if (!roster) {
     roster = (await MonthlyRoster.create({ year, month, status: 'draft', version: 1 })) as import('mongoose').HydratedDocument<MonthlyRoster>;
   }
-  if (roster.status === 'published' || roster.status === 'approved') {
+  if (roster.status !== 'draft') {
     throw AppError.conflict(
-      `Roster for ${year}-${month} is ${roster.status}. Reopen it before regenerating.`
+      `Roster for ${year}-${month} is ${roster.status}. Move it back to draft before regenerating.`
     );
   }
 
@@ -109,9 +110,11 @@ export async function generateRosterForMonth(
   const result = generateRoster(ctx, { existingEntries: lockedEntries });
   const conflicts = validateRoster(ctx, result.entries);
 
-  // Persist: remove non-locked entries, insert fresh set
+  // Persist: remove non-locked entries, insert fresh set. Locked entries already
+  // exist in the database (they were loaded from it) and are preserved verbatim, so
+  // they must NOT be re-inserted or they would violate the unique indexes.
   await DailyRosterEntry.deleteMany({ roster: roster._id, locked: false });
-  const toInsert = result.entries.map((e) => ({
+  const toInsert = result.entries.filter((e) => !e.locked).map((e) => ({
     roster: roster!._id,
     date: e.date,
     employee: e.employeeId,
@@ -286,9 +289,7 @@ export async function updateEntry(
   }
   const entry = await DailyRosterEntry.findOne({ _id: entryId, roster: rosterId });
   if (!entry) throw AppError.notFound('Entry not found');
-  if (entry.locked && patch.locked !== false && patch.status === undefined && patch.shiftCode === undefined && patch.allocations === undefined) {
-    // allow only unlock when locked
-  }
+  await assertCanManageEmployee(user, String(entry.employee));
   if (entry.locked && (patch.status !== undefined || patch.shiftCode !== undefined || patch.allocations !== undefined)) {
     throw AppError.conflict('This entry is locked. Unlock it before editing.');
   }
@@ -338,6 +339,7 @@ export async function applyBackup(
   const roster = await MonthlyRoster.findById(rosterId);
   if (!roster) throw AppError.notFound('Roster not found');
   if (roster.status === 'published') throw AppError.conflict('Published roster cannot be edited directly.');
+  await assertCanManageEmployee(user, input.employeeId);
 
   let entry = await DailyRosterEntry.findOne({
     roster: rosterId,
@@ -402,6 +404,11 @@ export async function transitionStatus(
 ): Promise<MonthlyRoster> {
   const roster = await MonthlyRoster.findById(rosterId) as import('mongoose').HydratedDocument<MonthlyRoster> | null;
   if (!roster) throw AppError.notFound('Roster not found');
+  // Pod leads may submit a draft for review or revert it, but approval/publishing
+  // stays with operations managers.
+  if (user?.role === 'podLead' && target !== 'underReview' && target !== 'draft') {
+    throw AppError.forbidden('Only operations managers can approve or publish rosters');
+  }
   const allowed = STATUS_FLOW[roster.status] ?? [];
   if (!allowed.includes(target)) {
     throw AppError.conflict(`Cannot move roster from ${roster.status} to ${target}`);

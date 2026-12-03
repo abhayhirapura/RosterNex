@@ -56,11 +56,11 @@ Roles: **M** = operationsManager, **L** = podLead (or M), **A** = any authentica
 | Method | Path | Role | Description |
 |--------|------|------|-------------|
 | GET | `/leaves?employee&status&from&to` | A | List leave requests |
-| POST | `/leaves` | A | `{employee,type,startDate,endDate,reason}` → pending |
-| POST | `/leaves/:id/decision` | L | `{status: approved\|rejected\|cancelled, note?}` — approval revalidates roster |
+| POST | `/leaves` | A | `{employee,type,startDate,endDate,reason}` → pending. Employees may only request their own leave. |
+| POST | `/leaves/:id/decision` | L | `{status: approved\|rejected\|cancelled, note?}` — pod leads scoped to their pod, cannot approve their own; approval revalidates the affected month |
 | GET | `/comp-offs?employee&status` | A | List comp-offs |
-| POST | `/comp-offs` | A | `{employee,date,reason}` → pending |
-| POST | `/comp-offs/:id/decision` | L | `{status}` |
+| POST | `/comp-offs` | A | `{employee,date,reason}` → pending. Employees may only request their own. |
+| POST | `/comp-offs/:id/decision` | L | `{status}` — same scoping/self-approval rules |
 
 ## Rosters
 
@@ -76,7 +76,7 @@ Roles: **M** = operationsManager, **L** = podLead (or M), **A** = any authentica
 | POST | `/rosters/:id/recommend?year&month` | L | `{date,brandId,processId,shiftCode}` → ranked backup candidates with reasons |
 | POST | `/rosters/:id/backup` | L | `{date,brandId,processId,shiftCode,employeeId,asBackup?}` — apply backup + revalidate |
 | POST | `/rosters/:id/status` | L | `{status,note?}` — workflow transition (see below) |
-| GET | `/rosters/:id/export` | A | CSV download (also accepts `?token=` for browser download) |
+| GET | `/rosters/:id/export` | A | CSV download. Accepts `Authorization` header or `?token=` (used by browser `window.open` downloads). |
 
 ### Status workflow
 
@@ -87,7 +87,10 @@ draft ──► underReview ──► approved ──► published
 ```
 
 - `approved`/`published` require **0 unresolved blocking conflicts** (409 otherwise).
-- `published` rosters reject entry edits and regeneration (409).
+- Pod leads may submit a draft for review (`underReview`) or revert it to `draft`; only
+  operations managers can approve or publish.
+- `published` rosters reject entry edits and regeneration (409); reopen to draft first.
+- Regeneration is only allowed while the roster is `draft`.
 - Reopening a published roster bumps the version.
 
 ## Settings

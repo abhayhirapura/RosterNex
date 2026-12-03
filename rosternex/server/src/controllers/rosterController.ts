@@ -12,6 +12,7 @@ import {
 } from '../services/rosterService.js';
 import { loadSchedContext } from '../scheduling/context.js';
 import { recommendBackups } from '../scheduling/backup.js';
+import { podIdOfEmployee } from '../services/accessService.js';
 import { AppError } from '../utils/errors.js';
 import { ok } from '../utils/response.js';
 import type { Request, Response, NextFunction } from 'express';
@@ -20,6 +21,18 @@ const genSchema = z.object({
   year: z.number().int().min(2000).max(2100),
   month: z.number().int().min(1).max(12),
 });
+
+function parseYearMonth(yearRaw: unknown, monthRaw: unknown): { year: number; month: number } {
+  const year = Number(yearRaw);
+  const month = Number(monthRaw);
+  if (!Number.isInteger(year) || year < 2000 || year > 2100) {
+    throw AppError.badRequest('year must be an integer between 2000 and 2100');
+  }
+  if (!Number.isInteger(month) || month < 1 || month > 12) {
+    throw AppError.badRequest('month must be an integer between 1 and 12');
+  }
+  return { year, month };
+}
 
 export async function generate(req: Request, res: Response, next: NextFunction) {
   try {
@@ -33,9 +46,7 @@ export async function generate(req: Request, res: Response, next: NextFunction) 
 
 export async function getRoster(req: Request, res: Response, next: NextFunction) {
   try {
-    const year = Number(req.query.year);
-    const month = Number(req.query.month);
-    if (!year || !month) throw AppError.badRequest('year and month are required');
+    const { year, month } = parseYearMonth(req.query.year, req.query.month);
     const roster = await getOrCreateRoster(year, month);
     const [entries, blocking, warning, versions] = await Promise.all([
       DailyRosterEntry.find({ roster: roster._id }).lean(),
@@ -77,9 +88,7 @@ export async function listConflicts(req: Request, res: Response, next: NextFunct
     if (req.params.id) {
       rosterId = req.params.id;
     } else {
-      const year = Number(req.query.year);
-      const month = Number(req.query.month);
-      if (!year || !month) throw AppError.badRequest('roster id or year+month required');
+      const { year, month } = parseYearMonth(req.query.year, req.query.month);
       rosterId = String((await getOrCreateRoster(year, month))._id);
     }
     const filter: Record<string, unknown> = { roster: rosterId };
@@ -202,9 +211,7 @@ const recommendSchema = z.object({
 export async function postRecommend(req: Request, res: Response, next: NextFunction) {
   try {
     const input = recommendSchema.parse(req.body);
-    const year = Number(req.query.year);
-    const month = Number(req.query.month);
-    if (!year || !month) throw AppError.badRequest('year and month query params required');
+    const { year, month } = parseYearMonth(req.query.year, req.query.month);
     const roster = await getOrCreateRoster(year, month);
     const entries = (await DailyRosterEntry.find({ roster: roster._id }).lean()).map((e) => ({
       date: e.date,
@@ -228,9 +235,14 @@ export async function postRecommend(req: Request, res: Response, next: NextFunct
       8
     );
     const empMap = new Map(ctx.employees.map((e) => [e.id, e]));
+    let scoped = candidates;
+    if (req.user?.role === 'podLead') {
+      const leadPod = await podIdOfEmployee(req.user.employeeId);
+      scoped = candidates.filter((c) => empMap.get(c.employeeId)?.podId === leadPod);
+    }
     ok(
       res,
-      candidates.map((c) => ({
+      scoped.map((c) => ({
         ...c,
         employee: empMap.get(c.employeeId)
           ? { id: c.employeeId, code: empMap.get(c.employeeId)!.code, name: empMap.get(c.employeeId)!.name }
