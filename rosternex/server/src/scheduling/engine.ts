@@ -5,8 +5,9 @@ import {
   isOnApprovedLeave,
   isUnavailableOn,
   preferredOffHit,
+  shiftCompatible,
 } from './eligibility.js';
-import { shiftsOverlap, type DateString } from './dateUtils.js';
+import type { DateString } from './dateUtils.js';
 import type {
   Allocation,
   CoverageDemand,
@@ -64,20 +65,6 @@ function getDay(state: GlobalState, empId: string, date: DateString): DayState {
     byDate.set(date, day);
   }
   return day;
-}
-
-function shiftCompatible(
-  a: string | null,
-  b: string,
-  shifts: Map<string, SchedShift>
-): boolean {
-  if (!a) return true;
-  if (a === b) return true;
-  const sa = shifts.get(a);
-  const sb = shifts.get(b);
-  if (!sa || !sb) return false;
-  if (sa.compatibleWith.includes(b) || sb.compatibleWith.includes(a)) return true;
-  return !shiftsOverlap(sa, sb);
 }
 
 function scoreCandidate(

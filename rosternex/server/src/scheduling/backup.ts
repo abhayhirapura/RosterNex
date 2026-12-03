@@ -1,4 +1,4 @@
-import { checkEligibility, findAssignment, isOnApprovedLeave, isOnApprovedCompOff, isUnavailableOn, mandatoryWeeklyOffHit, preferredOffHit } from './eligibility.js';
+import { checkEligibility, findAssignment, isOnApprovedLeave, isOnApprovedCompOff, isUnavailableOn, mandatoryWeeklyOffHit, preferredOffHit, shiftCompatible } from './eligibility.js';
 import type { BackupCandidate, CoverageDemand, EngineEntry, SchedContext } from './types.js';
 
 /**
@@ -14,7 +14,8 @@ export function recommendBackups(
 ): BackupCandidate[] {
   const process = ctx.processes.find((p) => p.id === demand.processId);
   const brand = ctx.brands.find((b) => b.id === demand.brandId);
-  if (!process || !brand) return [];
+  const shifts = new Map(ctx.shifts.map((shift) => [shift.code, shift]));
+  if (!process || !brand || !shifts.has(demand.shiftCode)) return [];
 
   const dayEntries = entries.filter(
     (e) => e.date === demand.date && e.status === 'working'
@@ -31,22 +32,29 @@ export function recommendBackups(
     monthLoad.set(e.employeeId, (monthLoad.get(e.employeeId) ?? 0) + w);
   }
 
+  const lockedEmployees = new Set(entries.filter((entry) => entry.date === demand.date && entry.locked)
+    .map((entry) => entry.employeeId));
   const candidates: BackupCandidate[] = [];
 
   for (const emp of ctx.employees) {
     const elig = checkEligibility(ctx, emp, demand);
     if (!elig.eligible) continue;
 
-    if (dayEntries.some((entry) => entry.employeeId === emp.id &&
-      entry.shiftCode === demand.shiftCode && entry.locked)) continue;
+    if (lockedEmployees.has(emp.id)) continue;
+    const workingToday = dayEntries.filter((entry) => entry.employeeId === emp.id);
+    if (workingToday.some((entry) => !shiftCompatible(entry.shiftCode, demand.shiftCode, shifts))) continue;
+    const allocations = workingToday.flatMap((entry) => entry.allocations);
+    const brands = new Set(allocations.map((allocation) => allocation.brandId));
+    const processes = new Set(allocations.map((allocation) => allocation.processId));
+    if (!brands.has(demand.brandId) && brands.size >= emp.maxBrandsPerDay) continue;
+    if (!processes.has(demand.processId) && processes.size >= emp.maxProcessesPerDay) continue;
 
     const used = loadByEmp.get(emp.id) ?? 0;
     if (used + process.workloadUnits > emp.dailyCapacity + 1e-9) continue; // overloaded today
 
     // Must not already cover this exact demand
-    const alreadyCovers = dayEntries.some(
+    const alreadyCovers = workingToday.some(
       (e) =>
-        e.employeeId === emp.id &&
         e.shiftCode === demand.shiftCode &&
         e.allocations.some((a) => a.brandId === demand.brandId && a.processId === demand.processId)
     );

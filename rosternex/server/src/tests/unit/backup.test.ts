@@ -30,6 +30,21 @@ describe('recommendBackups', () => {
     expect([...scores].sort((a, b) => b - a)).toEqual(scores);
   });
 
+  it('excludes backups on incompatible shifts or at their daily brand limit', () => {
+    const ctx = makeCtx();
+    const date = '2026-03-10';
+    const demand = { date, brandId: 'B1', processId: 'P1', shiftCode: 'GEN', required: 1, difficulty: 0 };
+    const blocked = ctx.employees.find((employee) => employee.id === 'E4')!;
+    blocked.maxBrandsPerDay = 1;
+    const entry = {
+      date, employeeId: 'E3', status: 'working' as const, shiftCode: 'MOR',
+      allocations: [{ brandId: 'B3', processId: 'P1', workloadUnits: 1, asBackup: false }],
+      locked: false, source: 'generated' as const,
+    };
+    const candidates = recommendBackups(ctx, demand, [entry, { ...entry, employeeId: 'E4', shiftCode: 'GEN' }]);
+    expect(candidates.map((candidate) => candidate.employeeId)).toEqual(['E1']);
+  });
+
   it('excludes employees on approved leave', () => {
     const ctx = makeCtx({
       leaves: [{ employeeId: 'E3', startDate: '2026-03-10', endDate: '2026-03-10', status: 'approved' }],

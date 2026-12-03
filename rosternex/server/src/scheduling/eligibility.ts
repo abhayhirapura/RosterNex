@@ -1,10 +1,11 @@
-import { weekdayOf, type DateString } from './dateUtils.js';
+import { shiftsOverlap, weekdayOf, type DateString } from './dateUtils.js';
 import type {
   CoverageDemand,
   SchedAssignment,
   SchedContext,
   SchedEmployee,
   SchedProcess,
+  SchedShift,
 } from './types.js';
 
 export function isOnApprovedLeave(ctx: SchedContext, employeeId: string, date: DateString): boolean {
@@ -174,4 +175,18 @@ export function eligibleFor(ctx: SchedContext, demand: CoverageDemand): SchedEmp
   return ctx.employees
     .filter((e) => checkEligibility(ctx, e, demand).eligible)
     .sort((a, b) => a.code.localeCompare(b.code));
+}
+
+export function shiftCompatible(
+  a: string | null,
+  b: string,
+  shifts: Map<string, SchedShift>
+): boolean {
+  if (!a) return true;
+  if (a === b) return true;
+  const sa = shifts.get(a);
+  const sb = shifts.get(b);
+  if (!sa || !sb) return false;
+  if (sa.compatibleWith.includes(b) || sb.compatibleWith.includes(a)) return true;
+  return !shiftsOverlap(sa, sb);
 }
