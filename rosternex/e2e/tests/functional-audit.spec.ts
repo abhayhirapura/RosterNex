@@ -426,7 +426,7 @@ test('manager creates operating settings and persists a weekday availability cha
   await expect(weekday).toBeVisible();
   const before = await weekday.isChecked();
   const label = await weekday.getAttribute('aria-label');
-  await weekday.setChecked(!before);
+  await weekday.click();
   await expect(page.getByText('Availability updated', { exact: true })).toBeVisible();
   await page.reload();
   await page.getByRole('button', { name: 'Availability', exact: true }).click();

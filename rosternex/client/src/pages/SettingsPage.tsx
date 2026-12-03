@@ -114,18 +114,18 @@ export function SettingsPage() {
     onError: (e: Error) => toast('error', 'Delete failed', e.message),
   });
 
-  const toggleWeekday = (employeeId: string, day: string, available: boolean) => {
-    api(`/availability/${employeeId}`, {
-      method: 'PUT',
-      body: {
-        availableWeekdays: available
-          ? [...(availability?.find((a) => a.employee._id === employeeId)?.availableWeekdays ?? []), day].filter((v, i, arr) => arr.indexOf(v) === i)
-          : (availability?.find((a) => a.employee._id === employeeId)?.availableWeekdays ?? []).filter((d) => d !== day),
-      },
-    })
-      .then(() => { toast('success', 'Availability updated'); invalidate(); })
-      .catch((e: Error) => toast('error', 'Update failed', e.message));
-  };
+  const updateAvailability = useMutation({
+    mutationFn: ({ employeeId, day, checked }: { employeeId: string; day: string; checked: boolean }) => {
+      const prior = availability?.find((record) => record.employee._id === employeeId)?.availableWeekdays ?? [];
+      const days = checked ? [...new Set([...prior, day])] : prior.filter((value) => value !== day);
+      return api(`/availability/${employeeId}`, { method: 'PUT', body: { availableWeekdays: days } });
+    },
+    onSuccess: () => {
+      toast('success', 'Availability updated');
+      return queryClient.invalidateQueries({ queryKey: ['availability'] });
+    },
+    onError: (error: Error) => toast('error', 'Update failed', error.message),
+  });
 
   const tabs = [
     { id: 'shifts', label: 'Shifts', icon: Clock },
@@ -351,8 +351,8 @@ export function SettingsPage() {
                             type="checkbox"
                             aria-label={`${a.employee.name} ${d}`}
                             checked={a.availableWeekdays.includes(d)}
-                            disabled={!isManager}
-                            onChange={(e) => toggleWeekday(a.employee._id, d, e.target.checked)}
+                            disabled={!isManager || updateAvailability.isPending}
+                            onChange={(e) => updateAvailability.mutate({ employeeId: a.employee._id, day: d, checked: e.target.checked })}
                             className="h-3.5 w-3.5 accent-primary"
                           />
                         </TableCell>
