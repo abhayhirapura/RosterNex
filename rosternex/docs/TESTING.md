@@ -44,7 +44,8 @@ npm run test:e2e  # or: npx playwright test
 - `playwright.config.ts` (repo root of `rosternex/`) boots both servers:
   API on :4000 (tsx, using an existing locally seeded MongoDB) and Vite client on :5173 (`reuseExistingServer`
   in dev).
-- `e2e/tests/app.spec.ts` (21 specs) drives real Chromium:
+- `e2e/tests/app.spec.ts` (21 specs), `functional-audit.spec.ts` (9 specs), and
+  `notifications.spec.ts` (7 specs) drive real Chromium:
   - manager login, invalid credentials, unauthenticated redirect
   - dashboard loads with metrics
   - all five roster views render rows; company view filters by pod/brand/search
@@ -55,6 +56,8 @@ npm run test:e2e  # or: npx playwright test
   - settings tabs (shifts/holidays/weekly-off), audit login action filter
   - RBAC: employee lands on `/my-roster`, manager routes blocked
   - responsive 390×844 viewport: burger navigation works, page does not overflow
+  - all three roles load and refresh Notifications; slow/error/retry paths remain visible
+  - manager persists brand/process calendar exceptions and resource-assignment edits
 - Selectors prefer roles/labels (`getByRole`, `getByLabel`) over CSS; dynamic lists use
   scoped locators to avoid `<option>` shadowing.
 
@@ -80,13 +83,16 @@ The API smoke reads the seeded demo months and tests authorization and request h
 | Suite | Result | Scope |
 |---|---|---|
 | TypeScript, ESLint, and production build | Passed | Server and client |
-| Vitest unit | 63 passed | Calendars, eligibility, generation, validation, backup ranking, and date math |
-| Vitest integration | 31 passed | Express API against disposable MongoDB |
-| Local Playwright | 21 passed | Chromium |
+| Vitest unit | 64 passed | Calendars, eligibility, generation, validation, backup ranking, and date math |
+| Vitest integration | 33 passed | Express API against disposable MongoDB |
+| Local Playwright | 37 passed | Chromium; manager, pod lead, employee, Notifications and management writes |
 | Production API smoke | 92 passed | Vercel alias and Render backend `962e2b6` |
 | Production Chromium smoke | 21 passed | Desktop, 390×844 mobile, and all three demo roles |
+| Production route audit | 0 failures | Manager, pod lead, employee, Notifications and permitted routes |
 
-GitHub Actions passed on the deployed API revision. [CI run 47123289350](https://github.com/abhayhirapura/RosterNex/actions/runs/47123289350)
+GitHub Actions passed for frontend commit `a9546bd`. [CI run 47155339952](https://github.com/abhayhirapura/RosterNex/actions/runs/47155339952)
+
+Vercel deployed frontend commit `a9546bd` to the production alias. Chromium reproduced the pre-release Notifications crash (`TypeError: f.some is not a function`), then confirmed the deployed inbox works for all three roles with no client exceptions or API 5xx responses.
 
 The public API reported MongoDB connected. Authenticated reads returned 30 active employees, 25 brands, and five active pods. Twenty brands have one primary employee and five have two or three. December 2026 showed 100% coverage, zero blocking conflicts, and 66 warnings. February 2027 showed 99.85% coverage and one intentional blocking conflict.
 

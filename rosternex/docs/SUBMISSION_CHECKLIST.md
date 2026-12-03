@@ -7,7 +7,7 @@ Compared against the seven-page Datastraw assessment attached to the recruiter e
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
 | Employee / pod / brand / process / shift / skill data | ✅ | Seeded catalogue, CRUD pages + APIs |
-| Brand calendar types A/B/C with exceptions & holidays | ✅ | `calendar.test.ts`, engine |
+| Brand calendar types A/B/C with exceptions & holidays | ✅ | `calendar.test.ts`, engine, and manager browser forms for weekdays/date exceptions |
 | Min-staffing rules (global + by weekday + by shift) | ✅ | `engine.test.ts`, configs |
 | Skill matching & require-all option | ✅ | `eligibility.ts`, `validation.ts` |
 | Primary/backup resource assignments | ✅ | `assignments` API + recommendations |
@@ -64,9 +64,9 @@ Compared against the seven-page Datastraw assessment attached to the recruiter e
 
 | Suite | Count | Command |
 |-------|-------|---------|
-| Unit | 63 | `npm run test:unit` |
-| Integration (memory MongoDB) | 31 | `npm run test:integration` |
-| End-to-end (Playwright) | 21 | `npm run test:e2e` |
+| Unit | 64 | `npm run test:unit` |
+| Integration (memory MongoDB) | 33 | `npm run test:integration` |
+| End-to-end (Playwright) | 37 | `npm run test:e2e` |
 
 All suites green; `typecheck`, `lint` and `build` pass for both workspaces.
 
@@ -87,7 +87,7 @@ See [Testing](TESTING.md) for the live run results and [Deployment](DEPLOYMENT.m
 | Datastraw section | Implementation | Verification |
 |---|---|---|
 | 3A / 4 · Team, brands, pods, and sample data | `seed/run.ts`, `models/`, management controllers, and the management pages | API sample counts and assignments, integration reference data, and browser management pages. Public demo assignments can be created and edited. Removal is reserved for a private manager. |
-| 3B · Client-specific working rules | `scheduling/calendar.ts`, brand-process configs, brand detail, and settings | Calendar and engine tests cover the three calendars, holiday and date overrides, and staffing requirements. |
+| 3B · Client-specific working rules | `scheduling/calendar.ts`, brand-process configs, brand detail, and settings | Calendar and engine tests cover the three calendars, holidays and staffing requirements; Chromium saves, reloads and reopens custom weekdays, weekday minima and dated exceptions. |
 | 3C · Monthly roster generation | `scheduling/engine.ts`, `eligibility.ts`, `rosterService.ts`, and Company Roster | Engine and integration tests exercise generation, hard constraints, and persisted coverage. Production checks cover the December and February scenarios. |
 | 3D · Conflict detection and validation | `scheduling/validation.ts`, `backup.ts`, and Conflict Center | Validation and backup unit tests, live conflict filtering, and blocking workflow checks. |
 | 3E · Roster views and editing | `RosterPage.tsx`, `RosterGrid.tsx`, `EntryDialog.tsx`, and roster controller | Chromium covers all five views, and API checks cover manual edits and entry locking. |
@@ -101,7 +101,7 @@ See [Testing](TESTING.md) for the live run results and [Deployment](DEPLOYMENT.m
 | Configure availability and weekly-off preferences | `SettingsPage.tsx` edits weekday availability. `routes/config.ts` exposes availability exceptions and employee preferences, which the engine reads. | The browser has no dedicated editor for employee preferences or dated exceptions. |
 | Monthly roster views and filters | `RosterPage.tsx` and `RosterGrid.tsx` render all five views, search, and per-view filters. Chromium covers the five views locally. | Entity filters select one entity at a time. The expanded OpenCode brief requests multi-select filters. |
 | Incremental repair after changes | `leaveController.ts` revalidates overlapping draft months, and `rosterService.ts` applies a backup to the targeted entry. Test coverage includes leave approval, lock preservation, recommendations, and edits. | Validation recalculates the affected month. There is no date-level incremental validator or automatic targeted regeneration. |
-| Full browser workflow in the expanded OpenCode brief | Playwright covers rendered views, manual edits, leave decisions, and revalidation. The live API suite covers state transitions and leave-driven conflicts, and the live browser smoke covers export. | The entire generate → approve leave → apply backup → publish sequence has separate API and browser evidence. A single end-to-end browser run of that sequence is outstanding. |
+| Full browser workflow in the expanded OpenCode brief | The isolated Chromium audit runs generate → approve leave → observe the coverage gap → apply backup → publish, then refreshes and exports. The production rehearsal independently completed the same workflow. | Candidate-specific recording and reviewer-accessible upload remain pending. |
 | Optional Excel export and plan comparison | CSV export is implemented. | Excel and side-by-side plan comparison remain optional. |
 
 ## Candidate submission items
