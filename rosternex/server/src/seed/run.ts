@@ -1,5 +1,6 @@
-/* eslint-disable no-console */
+ 
 import bcrypt from 'bcryptjs';
+import mongoose from 'mongoose';
 import { connectDb, disconnectDb } from '../config/db.js';
 import {
   AuditLog,
@@ -127,14 +128,15 @@ const POD_PROCESSES: Record<number, string[]> = {
   4: ['QA', 'CS'],
 };
 
-async function seed(): Promise<void> {
-  await connectDb();
+export async function seed(): Promise<void> {
+  const alreadyConnected = mongoose.connection.readyState === 1;
+  if (!alreadyConnected) await connectDb();
   console.log('[seed] connected');
 
   const existingUsers = await User.countDocuments({ email: { $regex: '@rosternex\\.demo$' } });
   if (existingUsers > 0 && !FORCE) {
     console.log('[seed] demo data already present — skipping (use FORCE=true to reseed)');
-    await disconnectDb();
+    if (!alreadyConnected) await disconnectDb();
     return;
   }
 
@@ -534,11 +536,17 @@ async function seed(): Promise<void> {
     users: await User.countDocuments({}),
   };
   console.log('[seed] complete:', JSON.stringify(counts, null, 2));
-  await disconnectDb();
+  if (!alreadyConnected) await disconnectDb();
 }
 
-seed().catch((err) => {
-  console.error('[seed] failed', err);
-  process.exitCode = 1;
-  disconnectDb().finally(() => process.exit(1));
-});
+const isMain = process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/\\/g, '/').split('/').pop()!);
+if (isMain) {
+  connectDb()
+    .then(() => seed())
+    .then(() => disconnectDb())
+    .catch((err) => {
+      console.error('[seed] failed', err);
+      process.exitCode = 1;
+      disconnectDb().finally(() => process.exit(1));
+    });
+}

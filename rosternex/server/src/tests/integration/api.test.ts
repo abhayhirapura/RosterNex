@@ -1,0 +1,347 @@
+import { beforeAll, afterAll, describe, expect, it } from 'vitest';
+import request from 'supertest';
+import mongoose from 'mongoose';
+import { MongoMemoryServer } from 'mongodb-memory-server';
+import type { Express } from 'express';
+
+let mongod: MongoMemoryServer;
+let app: Express;
+let managerToken = '';
+let employeeToken = '';
+let rosterId = '';
+
+async function login(email: string, password = 'Demo@12345'): Promise<string> {
+  const res = await request(app).post('/api/auth/login').send({ email, password });
+  expect(res.status).toBe(200);
+  return res.body.data.token as string;
+}
+
+beforeAll(async () => {
+  mongod = await MongoMemoryServer.create();
+  process.env.MONGO_URI = mongod.getUri();
+  process.env.JWT_SECRET = 'test-secret';
+  const { connectDb } = await import('../../config/db.js');
+  await connectDb(mongod.getUri());
+  const { seed } = await import('../../seed/run.js');
+  await seed();
+  const { createApp } = await import('../../app.js');
+  app = createApp();
+  managerToken = await login('manager@rosternex.demo');
+  employeeToken = await login('emp.cx@rosternex.demo');
+}, 120_000);
+
+afterAll(async () => {
+  await mongoose.connection.dropDatabase().catch(() => undefined);
+  await mongoose.disconnect().catch(() => undefined);
+  await mongod?.stop();
+});
+
+describe('health & auth', () => {
+  it('reports healthy status', async () => {
+    const res = await request(app).get('/api/health');
+    expect(res.status).toBe(200);
+    expect(res.body.data.status).toBe('ok');
+  });
+
+  it('rejects bad credentials', async () => {
+    const res = await request(app)
+      .post('/api/auth/login')
+      .send({ email: 'manager@rosternex.demo', password: 'wrong' });
+    expect(res.status).toBe(401);
+  });
+
+  it('returns session for valid token', async () => {
+    const res = await request(app)
+      .get('/api/auth/me')
+      .set('Authorization', `Bearer ${managerToken}`);
+    expect(res.status).toBe(200);
+    expect(res.body.data.role).toBe('operationsManager');
+  });
+
+  it('blocks unauthenticated API access', async () => {
+    const res = await request(app).get('/api/employees');
+    expect(res.status).toBe(401);
+  });
+});
+
+describe('reference data', () => {
+  it('lists seeded employees with pod and skills', async () => {
+    const res = await request(app)
+      .get('/api/employees?limit=200&status=active')
+      .set('Authorization', `Bearer ${managerToken}`);
+    expect(res.status).toBe(200);
+    expect(res.body.data.length).toBe(30);
+    expect(res.body.data[0].pod).toBeTruthy();
+    expect(res.body.data[0].skills.length).toBeGreaterThan(0);
+  });
+
+  it('lists brands, processes, pods and shifts', async () => {
+    const brands = await request(app).get('/api/brands').set('Authorization', `Bearer ${managerToken}`);
+    const procs = await request(app).get('/api/processes').set('Authorization', `Bearer ${managerToken}`);
+    const pods = await request(app).get('/api/pods').set('Authorization', `Bearer ${managerToken}`);
+    const shifts = await request(app).get('/api/shifts').set('Authorization', `Bearer ${managerToken}`);
+    expect(brands.body.data.length).toBe(25);
+    expect(procs.body.data.length).toBeGreaterThan(0);
+    expect(pods.body.data.length).toBe(5);
+    expect(shifts.body.data.length).toBeGreaterThanOrEqual(3);
+  });
+
+  it('returns dashboard metrics for current month', async () => {
+    const res = await request(app).get('/api/dashboard').set('Authorization', `Bearer ${managerToken}`);
+    expect(res.status).toBe(200);
+    expect(res.body.data.totals.activeEmployees).toBe(30);
+    expect(res.body.data.coverage).toHaveProperty('coveragePct');
+    expect(Array.isArray(res.body.data.workload)).toBe(true);
+  });
+});
+
+describe('roster generation & workflow', () => {
+  it('generates a full-coverage roster for 2026-12', async () => {
+    const res = await request(app)
+      .post('/api/rosters/generate')
+      .set('Authorization', `Bearer ${managerToken}`)
+      .send({ year: 2026, month: 12 });
+    expect(res.status).toBe(201);
+    expect(res.body.data.roster.metrics.coveragePct).toBe(100);
+    expect(res.body.data.roster.status).toBe('draft');
+    rosterId = res.body.data.roster._id;
+  }, 60_000);
+
+  it('exposes the generated roster with entries', async () => {
+    const res = await request(app)
+      .get('/api/rosters/by-month?year=2026&month=12')
+      .set('Authorization', `Bearer ${managerToken}`);
+    expect(res.status).toBe(200);
+    expect(res.body.data.entries.length).toBeGreaterThan(500);
+    expect(res.body.data.roster.metrics.coveragePct).toBe(100);
+    expect(res.body.data.blockingConflicts).toBe(0);
+  });
+
+  it('lists warnings without blocking conflicts', async () => {
+    const res = await request(app)
+      .get(`/api/rosters/${rosterId}/conflicts?limit=200`)
+      .set('Authorization', `Bearer ${managerToken}`);
+    expect(res.status).toBe(200);
+    expect(res.body.meta.total).toBeGreaterThan(0);
+    const blocking = res.body.data.filter((c: { severity: string }) => c.severity === 'blocking');
+    expect(blocking).toHaveLength(0);
+    expect(res.body.data[0]).toHaveProperty('message');
+    expect(res.body.data[0]).toHaveProperty('type');
+  });
+
+  it('detects the intentional infeasible date in 2027-02', async () => {
+    const res = await request(app)
+      .post('/api/rosters/generate')
+      .set('Authorization', `Bearer ${managerToken}`)
+      .send({ year: 2027, month: 2 });
+    expect(res.status).toBe(201);
+    expect(res.body.data.roster.metrics.coveragePct).toBeLessThan(100);
+    const conflicts = await request(app)
+      .get(`/api/rosters/${res.body.data.roster._id}/conflicts?severity=blocking`)
+      .set('Authorization', `Bearer ${managerToken}`);
+    expect(conflicts.body.meta.total).toBeGreaterThanOrEqual(1);
+  }, 60_000);
+
+  it('enforces workflow transitions draft → review → approved → published → draft', async () => {
+    const to = async (status: string, expectStatus = 200) => {
+      const res = await request(app)
+        .post(`/api/rosters/${rosterId}/status`)
+        .set('Authorization', `Bearer ${managerToken}`)
+        .send({ status });
+      expect(res.status).toBe(expectStatus);
+      return res;
+    };
+    let res = await to('underReview');
+    expect(res.body.data.status).toBe('underReview');
+    res = await to('approved');
+    expect(res.body.data.status).toBe('approved');
+    res = await to('published');
+    expect(res.body.data.status).toBe('published');
+    // published rosters cannot be edited
+    const entries = await request(app)
+      .get('/api/rosters/by-month?year=2026&month=12')
+      .set('Authorization', `Bearer ${managerToken}`);
+    const entry = entries.body.data.entries[0];
+    const patch = await request(app)
+      .patch(`/api/rosters/${rosterId}/entries/${entry._id}`)
+      .set('Authorization', `Bearer ${managerToken}`)
+      .send({ status: 'weeklyOff' });
+    expect(patch.status).toBe(409);
+    res = await to('draft');
+    expect(res.body.data.status).toBe('draft');
+  });
+
+  it('records version history for generate and status changes', async () => {
+    const res = await request(app)
+      .get('/api/rosters/by-month?year=2026&month=12')
+      .set('Authorization', `Bearer ${managerToken}`);
+    const versions = res.body.data.versions as { action: string; version: number }[];
+    expect(versions.length).toBeGreaterThanOrEqual(2);
+    expect(versions.some((v) => v.action === 'generated')).toBe(true);
+    expect(versions.some((v) => v.action.includes('status') || v.action.includes('publish'))).toBe(true);
+  });
+
+  it('exports roster as CSV', async () => {
+    const res = await request(app)
+      .get(`/api/rosters/${rosterId}/export`)
+      .set('Authorization', `Bearer ${managerToken}`);
+    expect(res.status).toBe(200);
+    expect(res.headers['content-type']).toContain('text/csv');
+    expect(res.text.split('\n')[0]).toContain('date');
+  });
+
+  it('rejects generation from employee role', async () => {
+    const res = await request(app)
+      .post('/api/rosters/generate')
+      .set('Authorization', `Bearer ${employeeToken}`)
+      .send({ year: 2026, month: 11 });
+    expect(res.status).toBe(403);
+  });
+});
+
+describe('manual entry editing', () => {
+  it('patches a working entry to weeklyOff and back', async () => {
+    const list = await request(app)
+      .get('/api/rosters/by-month?year=2026&month=12')
+      .set('Authorization', `Bearer ${managerToken}`);
+    const entry = (list.body.data.entries as Array<Record<string, unknown>>).find(
+      (e) => e.status === 'working'
+    )!;
+    expect(entry).toBeTruthy();
+
+    const patch = await request(app)
+      .patch(`/api/rosters/${rosterId}/entries/${entry._id}`)
+      .set('Authorization', `Bearer ${managerToken}`)
+      .send({ status: 'weeklyOff', locked: true });
+    expect(patch.status).toBe(200);
+
+    const verify = await request(app)
+      .get('/api/rosters/by-month?year=2026&month=12')
+      .set('Authorization', `Bearer ${managerToken}`);
+    const updated = (verify.body.data.entries as Array<Record<string, unknown>>).find(
+      (e) => e._id === entry._id
+    )!;
+    expect(updated.status).toBe('weeklyOff');
+    expect(updated.locked).toBe(true);
+
+    // locked entries must be unlocked before editing status
+    const unlock = await request(app)
+      .patch(`/api/rosters/${rosterId}/entries/${entry._id}`)
+      .set('Authorization', `Bearer ${managerToken}`)
+      .send({ locked: false });
+    expect(unlock.status).toBe(200);
+
+    const restore = await request(app)
+      .patch(`/api/rosters/${rosterId}/entries/${entry._id}`)
+      .set('Authorization', `Bearer ${managerToken}`)
+      .send({ status: 'working', shiftCode: 'GEN' });
+    expect(restore.status).toBe(200);
+  });
+
+  it('revalidates after edits and keeps zero blocking conflicts', async () => {
+    const res = await request(app)
+      .post(`/api/rosters/${rosterId}/revalidate`)
+      .set('Authorization', `Bearer ${managerToken}`);
+    expect(res.status).toBe(200);
+    expect(res.body.data.blocking).toBe(0);
+  });
+});
+
+describe('leave workflow', () => {
+  it('approves the pending leave request', async () => {
+    const list = await request(app)
+      .get('/api/leaves?status=pending')
+      .set('Authorization', `Bearer ${managerToken}`);
+    expect(list.body.data.length).toBeGreaterThanOrEqual(1);
+    const leave = list.body.data[0];
+
+    const res = await request(app)
+      .post(`/api/leaves/${leave._id}/decision`)
+      .set('Authorization', `Bearer ${managerToken}`)
+      .send({ status: 'approved', note: 'Approved in integration test' });
+    expect(res.status).toBe(200);
+    expect(res.body.data.status).toBe('approved');
+
+    const again = await request(app)
+      .post(`/api/leaves/${leave._id}/decision`)
+      .set('Authorization', `Bearer ${managerToken}`)
+      .send({ status: 'rejected' });
+    expect(again.status).toBe(409);
+  });
+
+  it('creates and decides a comp-off', async () => {
+    const employees = await request(app)
+      .get('/api/employees?limit=1')
+      .set('Authorization', `Bearer ${managerToken}`);
+    const empId = employees.body.data[0]._id;
+
+    const created = await request(app)
+      .post('/api/comp-offs')
+      .set('Authorization', `Bearer ${managerToken}`)
+      .send({ employee: empId, date: '2026-12-20', reason: 'Weekend coverage' });
+    expect(created.status).toBe(201);
+
+    const decided = await request(app)
+      .post(`/api/comp-offs/${created.body.data._id}/decision`)
+      .set('Authorization', `Bearer ${managerToken}`)
+      .send({ status: 'approved' });
+    expect(decided.status).toBe(200);
+    expect(decided.body.data.status).toBe('approved');
+  });
+});
+
+describe('resource allocation & recommendations', () => {
+  it('lists assignments with brand and employee context', async () => {
+    const res = await request(app)
+      .get('/api/assignments?limit=500')
+      .set('Authorization', `Bearer ${managerToken}`);
+    expect(res.status).toBe(200);
+    expect(res.body.data.length).toBeGreaterThan(30);
+    expect(res.body.data[0].employee).toHaveProperty('name');
+    expect(res.body.data[0]).toHaveProperty('type');
+  });
+
+  it('returns explainable backup recommendations for a demand', async () => {
+    const assignments = await request(app)
+      .get('/api/assignments?limit=500')
+      .set('Authorization', `Bearer ${managerToken}`);
+    const counts = new Map<string, number>();
+    for (const a of assignments.body.data as Array<{ brand: { _id: string } | null }>) {
+      if (a.brand) counts.set(a.brand._id, (counts.get(a.brand._id) ?? 0) + 1);
+    }
+    const brandId = [...counts.entries()].sort((a, b) => b[1] - a[1])[0][0];
+
+    const configs = await request(app)
+      .get('/api/brand-processes')
+      .set('Authorization', `Bearer ${managerToken}`);
+    const cfg = (configs.body.data as Array<{ brand: { _id: string }; process: { _id: string } }>).find(
+      (c) => c.brand._id === brandId
+    )!;
+    const res = await request(app)
+      .post(`/api/rosters/${rosterId}/recommend?year=2026&month=12`)
+      .set('Authorization', `Bearer ${managerToken}`)
+      .send({ date: '2026-12-10', brandId, processId: cfg.process._id, shiftCode: 'GEN' });
+    expect(res.status).toBe(200);
+    expect(Array.isArray(res.body.data)).toBe(true);
+    expect(res.body.data.length).toBeGreaterThan(0);
+    expect(res.body.data[0]).toHaveProperty('score');
+    expect(res.body.data[0].reasons.length).toBeGreaterThan(0);
+  });
+});
+
+describe('audit trail', () => {
+  it('records roster and leave actions', async () => {
+    const res = await request(app)
+      .get('/api/audit?limit=100')
+      .set('Authorization', `Bearer ${managerToken}`);
+    expect(res.status).toBe(200);
+    const actions = (res.body.data as Array<{ action: string }>).map((a) => a.action);
+    expect(actions).toContain('roster.status');
+    expect(actions.some((a) => a.startsWith('leave.'))).toBe(true);
+  });
+
+  it('blocks audit access for employees', async () => {
+    const res = await request(app).get('/api/audit').set('Authorization', `Bearer ${employeeToken}`);
+    expect(res.status).toBe(403);
+  });
+});

@@ -316,36 +316,36 @@ export function RosterPage() {
             </Select>
           </Field>
           {view === 'pod' && (
-            <Field label="Pod" className="w-48">
-              <Select value={podFilter} onChange={(e) => { setPodFilter(e.target.value); setParam('pod', e.target.value); }}>
+            <Field label="Pod" htmlFor="f-pod" className="w-48">
+              <Select id="f-pod" value={podFilter} onChange={(e) => { setPodFilter(e.target.value); setParam('pod', e.target.value); }}>
                 {pods.map((p) => <option key={p._id} value={p._id}>{p.name}</option>)}
               </Select>
             </Field>
           )}
           {view === 'brand' && (
-            <Field label="Brand" className="w-48">
-              <Select value={brandFilter} onChange={(e) => { setBrandFilter(e.target.value); setParam('brand', e.target.value); }}>
+            <Field label="Brand" htmlFor="f-brand" className="w-48">
+              <Select id="f-brand" value={brandFilter} onChange={(e) => { setBrandFilter(e.target.value); setParam('brand', e.target.value); }}>
                 {brands.map((b) => <option key={b._id} value={b._id}>{b.name}</option>)}
               </Select>
             </Field>
           )}
           {view === 'process' && (
-            <Field label="Process" className="w-48">
-              <Select value={processFilter} onChange={(e) => { setProcessFilter(e.target.value); setParam('process', e.target.value); }}>
+            <Field label="Process" htmlFor="f-process" className="w-48">
+              <Select id="f-process" value={processFilter} onChange={(e) => { setProcessFilter(e.target.value); setParam('process', e.target.value); }}>
                 {processes.map((p) => <option key={p._id} value={p._id}>{p.name}</option>)}
               </Select>
             </Field>
           )}
           {view === 'employee' && user?.role !== 'employee' && (
-            <Field label="Employee" className="w-52">
-              <Select value={employeeFilter} onChange={(e) => { setEmployeeFilter(e.target.value); setParam('emp', e.target.value); }}>
+            <Field label="Employee" htmlFor="f-employee" className="w-52">
+              <Select id="f-employee" value={employeeFilter} onChange={(e) => { setEmployeeFilter(e.target.value); setParam('emp', e.target.value); }}>
                 <option value="">Select employee…</option>
                 {employees.map((e) => <option key={e._id} value={e._id}>{e.name} ({e.empCode})</option>)}
               </Select>
             </Field>
           )}
-          <Field label="Search" className="w-44">
-            <Input placeholder="Name or code…" value={search} onChange={(e) => setSearch(e.target.value)} />
+          <Field label="Search" htmlFor="f-search" className="w-44">
+            <Input id="f-search" placeholder="Name or code…" value={search} onChange={(e) => setSearch(e.target.value)} />
           </Field>
           <label className="flex h-9 cursor-pointer items-center gap-2 rounded-md border border-border px-3 text-xs font-medium">
             <input type="checkbox" checked={showGapsOnly} onChange={(e) => setShowGapsOnly(e.target.checked)} className="accent-destructive" />

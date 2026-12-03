@@ -51,7 +51,13 @@ export function AuditPage() {
   });
   const meta = data?.meta as { total?: number } | undefined;
   const total = meta?.total ?? list.length;
-  const actions = [...new Set((data?.data || []).map((a) => a.action))];
+  const actions = [
+    'roster.status', 'roster.generate', 'roster.entry.edit', 'roster.backup.apply',
+    'leave.request', 'leave.approved', 'leave.rejected', 'compoff.request',
+    'compoff.approved', 'compoff.rejected', 'employee.create', 'employee.update',
+    'brand.create', 'brand.update', 'assignment.create', 'assignment.delete',
+    'user.create', 'login',
+  ];
 
   return (
     <div className="space-y-4">
@@ -69,14 +75,14 @@ export function AuditPage() {
             <CardDescription>Every mutation is recorded with actor and payload diff</CardDescription>
           </div>
           <div className="flex items-end gap-2">
-            <Field label="Action" className="w-48">
-              <Select value={actionFilter} onChange={(e) => { setActionFilter(e.target.value); setPage(1); }}>
+            <Field label="Action" htmlFor="a-action" className="w-48">
+              <Select id="a-action" value={actionFilter} onChange={(e) => { setActionFilter(e.target.value); setPage(1); }}>
                 <option value="">All actions</option>
                 {actions.map((a) => <option key={a} value={a}>{a}</option>)}
               </Select>
             </Field>
-            <Field label="Search" className="w-48">
-              <Input placeholder="Action, actor, entity…" value={search} onChange={(e) => setSearch(e.target.value)} />
+            <Field label="Search" htmlFor="a-search" className="w-48">
+              <Input id="a-search" placeholder="Action, actor, entity…" value={search} onChange={(e) => setSearch(e.target.value)} />
             </Field>
           </div>
         </CardHeader>

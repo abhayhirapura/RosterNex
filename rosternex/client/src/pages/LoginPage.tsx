@@ -7,8 +7,8 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../co
 
 const DEMO_ACCOUNTS = [
   { email: 'manager@rosternex.demo', label: 'Operations Manager' },
-  { email: 'lead1@rosternex.demo', label: 'Pod Lead (Pod 1)' },
-  { email: 'emp1@rosternex.demo', label: 'Employee' },
+  { email: 'lead.cx@rosternex.demo', label: 'Pod Lead (Customer Experience)' },
+  { email: 'emp.cx@rosternex.demo', label: 'Employee' },
 ];
 
 export function LoginPage() {

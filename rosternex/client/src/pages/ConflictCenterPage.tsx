@@ -248,27 +248,27 @@ export function ConflictCenterPage() {
       {/* Filters */}
       <Card>
         <CardContent className="flex flex-wrap items-end gap-3 p-3">
-          <Field label="Severity" className="w-36">
-            <Select value={severity} onChange={(e) => setSeverity(e.target.value)}>
+          <Field label="Severity" htmlFor="c-severity" className="w-36">
+            <Select id="c-severity" value={severity} onChange={(e) => setSeverity(e.target.value)}>
               <option value="">All severities</option>
               <option value="blocking">Blocking</option>
               <option value="warning">Warning</option>
             </Select>
           </Field>
-          <Field label="Type" className="w-44">
-            <Select value={type} onChange={(e) => setType(e.target.value)}>
+          <Field label="Type" htmlFor="c-type" className="w-44">
+            <Select id="c-type" value={type} onChange={(e) => setType(e.target.value)}>
               <option value="">All types</option>
               {types.map((t) => <option key={t} value={t}>{typeLabels[t] || t}</option>)}
             </Select>
           </Field>
-          <Field label="Brand" className="w-44">
-            <Select value={brandFilter} onChange={(e) => setBrandFilter(e.target.value)}>
+          <Field label="Brand" htmlFor="c-brand" className="w-44">
+            <Select id="c-brand" value={brandFilter} onChange={(e) => setBrandFilter(e.target.value)}>
               <option value="">All brands</option>
               {brands.map((b) => <option key={b._id} value={b._id}>{b.code} · {b.name}</option>)}
             </Select>
           </Field>
-          <Field label="Employee" className="w-48">
-            <Select value={employeeFilter} onChange={(e) => setEmployeeFilter(e.target.value)}>
+          <Field label="Employee" htmlFor="c-employee" className="w-48">
+            <Select id="c-employee" value={employeeFilter} onChange={(e) => setEmployeeFilter(e.target.value)}>
               <option value="">All employees</option>
               {employees.map((e) => <option key={e._id} value={e._id}>{e.name}</option>)}
             </Select>
@@ -281,8 +281,8 @@ export function ConflictCenterPage() {
               onChange={(e) => setDateFilter(e.target.value)}
             />
           </Field>
-          <Field label="Search" className="flex-1 min-w-[180px]">
-            <Input placeholder="Message, employee, brand…" value={search} onChange={(e) => setSearch(e.target.value)} />
+          <Field label="Search" htmlFor="c-search" className="flex-1 min-w-[180px]">
+            <Input id="c-search" placeholder="Message, employee, brand…" value={search} onChange={(e) => setSearch(e.target.value)} />
           </Field>
           {(severity || type || brandFilter || employeeFilter || dateFilter || search) && (
             <Button

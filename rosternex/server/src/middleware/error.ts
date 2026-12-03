@@ -8,7 +8,7 @@ export function notFoundHandler(_req: Request, res: Response): void {
   fail(res, 404, 'NOT_FOUND', 'Route not found');
 }
 
-// eslint-disable-next-line @typescript-eslint/no-unused-vars
+ 
 export function errorHandler(err: unknown, _req: Request, res: Response, _next: NextFunction): void {
   if (err instanceof AppError) {
     return fail(res, err.status, err.code, err.message, err.details);
