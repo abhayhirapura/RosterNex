@@ -12,7 +12,7 @@ All responses use the envelope:
 
 Authentication: `Authorization: Bearer <jwt>` (except `POST /auth/login`, `GET /health`).
 
-Roles: **M** = operationsManager, **L** = podLead (or M), **A** = any authenticated user.
+Roles include **M** for operations managers, **L** for pod leads and managers, and **A** for any authenticated user. Account creation and deletion require a private manager account.
 
 ## Auth
 

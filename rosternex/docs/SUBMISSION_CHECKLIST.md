@@ -1,6 +1,6 @@
 # Submission Audit Checklist
 
-Prepared before submission. Each item is verified by an automated test or a manual API/UI check.
+Compared against the seven-page Datastraw assessment attached to the recruiter email. Sections 3A–F cover the core application. Sections 7–9 cover the live URL, repository, demo recording, approach note, LinkedIn profile, and README answers.
 
 ## Functional requirements
 
@@ -15,15 +15,15 @@ Prepared before submission. Each item is verified by an automated test or a manu
 | Weekly-off rules (soft + mandatory) | ✅ | Engine + `weeklyOffViolation` |
 | Capacity, max brands/processes per day | ✅ | `engine.test.ts`, validation |
 | Multi-shift (compatible) days | ✅ | `engine.test.ts`, unique indexes |
-| Deterministic generation | ✅ | SHA-256 of CSV identical across two runs |
+| Deterministic generation | ✅ | Equivalent roster output across repeated runs in `engine.test.ts` |
 | Five roster views | ✅ | E2E: company / pod / brand / process / employee |
 | Manual edits, lock/unlock, revalidation | ✅ | Integration tests |
 | Conflict detection (15 types) + severity | ✅ | `validation.test.ts`, conflict center |
-| Explainable backup recommendations + apply | ✅ | `backup.test.ts`, E2E |
+| Explainable backup recommendations + apply | ✅ | `backup.test.ts` and production API repair workflow |
 | Workflow draft → review → approved → published → reopen | ✅ | Integration workflow test |
 | Blocking conflicts prevent approval/publish | ✅ | `transitionStatus` + tests |
 | Published rosters immutable | ✅ | Integration 409 test |
-| Version history, audit log, CSV export | ✅ | Integration + E2E (incl. `?token=` export) |
+| Version history, audit log, CSV export | ✅ | Integration and live Chromium download with bearer authentication |
 | Dashboard metrics | ✅ | E2E + dashboard API |
 | Notifications | ✅ | API + topbar badge |
 
@@ -38,19 +38,19 @@ Prepared before submission. Each item is verified by an automated test or a manu
 ## Scheduling accuracy / edge cases
 
 - Dec 2026: **100 % coverage, 0 blocking** (66 preference warnings).
-- Feb 2027: **99.85 % coverage, 1 gap, 1 blocking** (intentional infeasible `BR23`).
-- Leap year Feb 2028: 29 distinct dates, 100 % coverage.
+- Feb 2027: **99.85 % coverage, 1 gap, 1 blocking** (intentional SonicBeat Audio staffing shortfall).
+- Leap year Feb 2028: unit tests cover all 29 dates and roster entries on Feb 29.
 - Regeneration with **locked entries** preserves them and no longer raises duplicate-key errors.
 - Invalid month (13) → **400**; invalid ObjectId → **400**; malformed/oversized bodies → **400/413**.
 
 ## Security
 
 - JWT auth on all non-public routes; bcrypt password hashing (cost 10).
-- Role checks server-side on every mutation; pod scoping enforced in services.
+- Server-side role and employee scope checks cover roster entries, CSV, conflicts, employee details, leave, and availability. Public demo managers cannot delete records or provision accounts.
 - Helmet headers present (`X-Frame-Options`, `X-Content-Type-Options`, HSTS, …).
 - CORS allow-list (unknown origin gets no `Access-Control-Allow-Origin`).
 - Rate limiting active (`RateLimit-*` headers); auth limiter separate.
-- NoSQL-injection login attempt → **400**; demo accounts cannot delete shared records → **403**.
+- Login payloads are validated by Zod. The production smoke verified malformed JSON returns **400**, oversized bodies return **413**, and public managers are blocked from protected actions with **403**.
 - Production startup **refuses** weak/default `JWT_SECRET` or missing `MONGODB_URI`.
 - `.env` files are gitignored; `.env.example` ships sanitised defaults.
 
@@ -58,14 +58,14 @@ Prepared before submission. Each item is verified by an automated test or a manu
 
 - Mobile 390×844: burger navigation opens, routing works, page has no horizontal overflow
   (roster table scrolls in its own container).
-- Responsive dashboard grids, mobile sidebar overlay, dark-mode toggle persisted.
+- Chromium checked the mobile sidebar overlay and navigation.
 
 ## Test suite
 
 | Suite | Count | Command |
 |-------|-------|---------|
-| Unit | 61 | `npm run test:unit` |
-| Integration (memory MongoDB) | 29 | `npm run test:integration` |
+| Unit | 63 | `npm run test:unit` |
+| Integration (memory MongoDB) | 31 | `npm run test:integration` |
 | End-to-end (Playwright) | 21 | `npm run test:e2e` |
 
 All suites green; `typecheck`, `lint` and `build` pass for both workspaces.
@@ -80,15 +80,38 @@ All suites green; `typecheck`, `lint` and `build` pass for both workspaces.
 
 - Vercel (client) + Render free web service `rosternex-api` (Oregon) + MongoDB Atlas free M0
   (`us-west-2`) in a dedicated `RosterNex` project.
-- Production smoke: **45/45 API checks** passed — health, three-role login, 30 employees /
-  25 brands / 5 pods, Dec 2026 100% coverage / 0 blocking / 66 warnings, Feb 2027 99.85% / 1
-  blocking, CSV export via query token, audit, RBAC 403s, workflow 409 guard, leave self-only
-  + decision flow, CORS allow/deny, Helmet headers, malformed JSON 400, oversized body 413,
-  NoSQL-injection 400, pagination cap.
-- Production browser smoke: **12/12 checks** — manager login → dashboard, company roster,
-  conflict warning filter, audit `roster.generate`, no client exceptions or 5xx, mobile
-  390×844 with no horizontal overflow and working burger navigation.
-- CI on `master` is green (typecheck, lint, 90 server tests, build, seed, 21 E2E).
+See [Testing](TESTING.md) for the live run results and [Deployment](DEPLOYMENT.md) for the hosting setup.
+
+## Official brief traceability
+
+| Datastraw section | Implementation | Verification |
+|---|---|---|
+| 3A / 4 · Team, brands, pods, and sample data | `seed/run.ts`, `models/`, management controllers, and the management pages | API sample counts and assignments, integration reference data, and browser management pages. Public demo assignments can be created and edited. Removal is reserved for a private manager. |
+| 3B · Client-specific working rules | `scheduling/calendar.ts`, brand-process configs, brand detail, and settings | Calendar and engine tests cover the three calendars, holiday and date overrides, and staffing requirements. |
+| 3C · Monthly roster generation | `scheduling/engine.ts`, `eligibility.ts`, `rosterService.ts`, and Company Roster | Engine and integration tests exercise generation, hard constraints, and persisted coverage. Production checks cover the December and February scenarios. |
+| 3D · Conflict detection and validation | `scheduling/validation.ts`, `backup.ts`, and Conflict Center | Validation and backup unit tests, live conflict filtering, and blocking workflow checks. |
+| 3E · Roster views and editing | `RosterPage.tsx`, `RosterGrid.tsx`, `EntryDialog.tsx`, and roster controller | Chromium covers all five views, and API checks cover manual edits and entry locking. |
+| 3F · Change after generation | `leaveController.ts`, roster revalidation, and targeted backup application | Integration and production scenarios approve leave after generation and check resulting conflicts. The production run applied a persisted recommendation and cleared the targeted gap. |
+| 7–9 · Submission | Live deployment, README, environment template, approach answers, demo script, and draft | Live app and repository verified. The recording and LinkedIn URL are pending candidate deliverables. |
+
+## Expanded OpenCode brief and evidence boundaries
+
+| Brief item | Implementation and evidence | Remaining limitation |
+|---|---|---|
+| Configure availability and weekly-off preferences | `SettingsPage.tsx` edits weekday availability. `routes/config.ts` exposes availability exceptions and employee preferences, which the engine reads. | The browser has no dedicated editor for employee preferences or dated exceptions. |
+| Monthly roster views and filters | `RosterPage.tsx` and `RosterGrid.tsx` render all five views, search, and per-view filters. Chromium covers the five views locally. | Entity filters select one entity at a time. The expanded OpenCode brief requests multi-select filters. |
+| Incremental repair after changes | `leaveController.ts` revalidates overlapping draft months, and `rosterService.ts` applies a backup to the targeted entry. Test coverage includes leave approval, lock preservation, recommendations, and edits. | Validation recalculates the affected month. There is no date-level incremental validator or automatic targeted regeneration. |
+| Full browser workflow in the expanded OpenCode brief | Playwright covers rendered views, manual edits, leave decisions, and revalidation. The live API suite covers state transitions and leave-driven conflicts, and the live browser smoke covers export. | The entire generate → approve leave → apply backup → publish sequence has separate API and browser evidence. A single end-to-end browser run of that sequence is outstanding. |
+| Optional Excel export and plan comparison | CSV export is implemented. | Excel and side-by-side plan comparison remain optional. |
+
+## Candidate submission items
+
+- [x] Live app, source, setup instructions, and demo accounts.
+- [x] [Demo video script and recording checklist](DEMO_VIDEO_SCRIPT.md).
+- [x] [Assessment answers](ASSESSMENT_ANSWERS.md) and [submission draft](SUBMISSION_DRAFT.md).
+- [ ] Record and upload the 3–5 minute walkthrough. Check reviewer access.
+- [ ] Add the candidate’s LinkedIn and demo video URLs to the draft.
+- [ ] Review the draft and send only after explicit approval. The recruiter email gives `talent@datastraw.in`, which completes the address abbreviated in the PDF.
 
 ## Deployment readiness
 
@@ -99,7 +122,7 @@ All suites green; `typecheck`, `lint` and `build` pass for both workspaces.
 
 ## Fixes applied during this audit
 
-1. CSV export via browser (`?token=`) returned 401 → token query accepted for export only.
+1. CSV downloads now send the bearer token in the Authorization header and apply role-specific row filters.
 2. Regeneration with a locked entry raised a duplicate-key 409 → locked entries excluded from
    re-insert.
 3. `/auth/me` returned a corrupted `employeeId` string → now derives the ObjectId correctly.
@@ -114,3 +137,5 @@ All suites green; `typecheck`, `lint` and `build` pass for both workspaces.
 9. Production could start with the default JWT secret → startup now refuses weak secrets.
 10. Employees/pod leads saw an Audit nav entry but got 403 → nav/route guards corrected.
 11. Topbar notification badge never showed → wired to API meta.
+12. Coverage now excludes assignments made ineligible by approved leave, comp-off, availability, or resource rules. Revalidation refreshes the stored metrics and saves eligible backup candidates.
+13. Backup application checks for a current coverage gap, rechecks eligibility, and preserves locked entries.

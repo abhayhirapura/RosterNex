@@ -17,6 +17,8 @@ after inactivity, so the first request may take ~50 seconds.
 
 Sign in with `manager@rosternex.demo` / `Demo@12345` (or the pod-lead/employee accounts below).
 
+Current test results and reproduction commands are in [Testing](docs/TESTING.md). The [submission checklist](docs/SUBMISSION_CHECKLIST.md) maps the requirements to evidence and records the remaining gaps.
+
 ## Stack
 
 | Layer      | Technology |
@@ -94,7 +96,10 @@ Open http://localhost:5173 and sign in with a demo account:
 - [docs/SAMPLE_DATA.md](docs/SAMPLE_DATA.md) — seeded demo dataset design
 - [docs/TESTING.md](docs/TESTING.md) — unit, integration and E2E strategy
 - [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) — running in production
-- [docs/SUBMISSION_CHECKLIST.md](docs/SUBMISSION_CHECKLIST.md) — audit + verification checklist
+- [docs/SUBMISSION_CHECKLIST.md](docs/SUBMISSION_CHECKLIST.md) — audit and verification checklist
+- [docs/DEMO_VIDEO_SCRIPT.md](docs/DEMO_VIDEO_SCRIPT.md) — narrated walkthrough and recording checklist
+- [docs/ASSESSMENT_ANSWERS.md](docs/ASSESSMENT_ANSWERS.md) — answers to the eight assessment questions
+- [docs/SUBMISSION_DRAFT.md](docs/SUBMISSION_DRAFT.md) — submission email draft
 
 ## Repository layout
 
@@ -112,3 +117,19 @@ rosternex/
 ├── docs/            # project documentation
 └── playwright.config.ts
 ```
+
+
+## Approach and assessment answers
+
+RosterNex uses a TypeScript scheduling engine, a React interface, and an Express API backed by MongoDB. The engine separates calendar expansion, eligibility, assignment, and independent validation so an operations manager can see both a proposed schedule and the rules it violates.
+
+1. **Data model.** Employees belong to pods and hold skills. Brand-process configurations set operating and staffing rules. Resource assignments connect eligible employees to a brand or specific process as primary or backup.
+2. **Generation and validation.** The engine expands the calendar into dated staffing demands, prioritizes hard-to-fill work, and selects eligible employees using a deterministic score. Independent validation checks the saved entries and separates blocking conflicts from warnings.
+3. **Single and multiple resources.** A single primary handles eligible work for a dedicated brand within their capacity. Multi-resource brands distribute process allocations and count distinct employees against each staffing minimum.
+4. **Dedicated employee unavailable.** The validator identifies affected assignments and uncovered demand. The backup ranker finds eligible alternatives, and the manager applies a targeted repair when coverage is available.
+5. **Conflicting requirements.** The engine reports gaps when no eligible assignment exists. The manager can inspect the conflict and resolve it, and hard conflicts block approval and publishing.
+6. **Automation and discretion.** Generation, validation, and recommendations are automated. People set operating policies, decide leave, apply exception repairs, lock assignments, and approve publication.
+7. **Doubling the workload.** I would benchmark larger months, index queries, pre-group entries by date and shift, and move generation to a serialized job queue if request times warrant it.
+8. **One more week.** I would improve availability and preference editing, add more targeted repair scenarios, and extend browser coverage from leave requests through publication.
+
+[Expanded assessment answers](docs/ASSESSMENT_ANSWERS.md)

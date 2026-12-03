@@ -7,23 +7,17 @@ Seeded by `server/src/seed/` (`npm run seed`, idempotent; `FORCE=true` wipes fir
 | Role | Email |
 |------|-------|
 | Operations Manager | `manager@rosternex.demo` |
-| Pod Leads | `lead.cx@`, `lead.gr@`, `lead.rt@`, `lead.op@`, `lead.ql@rosternex.demo` |
-| Employees | `emp.cx@`, `emp.op@rosternex.demo` (other employees get `emp<code>@rosternex.demo`) |
+| Pod Leads | `lead.cx@rosternex.demo`, `lead.gr@rosternex.demo`, `lead.rt@rosternex.demo`, `lead.op@rosternex.demo`, `lead.ql@rosternex.demo` |
+| Employees | `emp.cx@rosternex.demo`, `emp.op@rosternex.demo` |
 
 ## Structure
 
-- **Pods (5)**: `cx` (Customer Experience), `gr` (Growth), `rt` (Retention), `op` (Operations), `ql` (Quality).
-- **Employees (30, all active)**: `EMP01`–`EMP30`, assigned round-robin `i % 5` → pod; skills drawn
-  from `S1`–`S5`; capacity 8 units/day; rotating weekly-off anchor.
-- **Brands (25)**: `BR01`–`BR25`.
-  - `BR01`–`BR20` — **single-resource** brands (one brand/process pair, min-staffing 1–2).
-  - `BR21`–`BR25` — **multi-resource** brands (2–3 process configs each, higher min-staffing up to 4).
-- **Processes (6)**: `P1`–`P6` (e.g. Inbox, Social, Escalations, QA, Reporting, Onboarding) with
-  required skills and default shifts.
-- **Brand×process configs**: every brand has ≥1 active config; min-staffing varies by weekday on
-  some brands to exercise the calendar/weekly rules.
-- **Shifts**: `GEN` (09–18), `EARLY`, `LATE`, plus a compatible pair (e.g. `LATE` ⇄ `NIGHT`) so
-  multi-shift days are representable.
+- **Pods (5)** cover Customer Experience, Growth, Retention, Operations, and Quality.
+- **Employees** include 30 active and two inactive fictional people. Active employees have pod-based skills, daily capacity of two or three workload units, and fixed or rotating weekly offs.
+- **Brands (25)** include 20 with a single brand-wide primary and five with two or three primary employees. Multi-resource brands include examples of both split and shared process assignments.
+- **Processes (6)** include Customer Support (`CS`), Abandoned Cart Conversion (`ACC`), Retention (`RET`), NDR Management (`NDR`), Quality Audit (`QA`), and Escalation Management (`ESC`).
+- **Brand-process configurations** define staffing, shifts, and applicable calendar overrides.
+- **Shifts** include `GEN` (09:00–18:00), `EVE` (18:00–03:00), `MOR` (06:00–15:00), and `MID` (10:00–19:00). `GEN` and `EVE` are compatible.
 - **Resource assignments**: each brand's employees are assigned as primary (and backup where useful);
   cross-pod backups exist for a few brands to exercise recommendation logic.
 - **Calendar mix**: brands split across calendar types A/B/C, with `customWorkingWeekdays` on some
@@ -44,9 +38,9 @@ Seeded by `server/src/seed/` (`npm run seed`, idempotent; `FORCE=true` wipes fir
 | Scenario | Where |
 |----------|-------|
 | **100 % coverage, 0 blocking, ~66 warnings** (preference violations) | Dec 2026 |
-| **Infeasible date `2027-02-14`** — `BR23` requires 4 staff but only 2 eligible → `uncoveredCoverage`/`zeroAvailableStaff` blocking conflicts | Feb 2027 |
+| **Infeasible date `2027-02-14`** — SonicBeat Audio (`SBA`) raises its Customer Support staffing requirement to four and produces a blocking staffing conflict | Feb 2027 |
 | Multi-shift day (compatible shifts stacked) | Brands with dual shift requirements |
 | Locked-entry protection | Manual lock survives regeneration |
 | Backup recommendations | Brands with spare eligible backups |
 
-Regenerating the same month always yields identical results (deterministic engine).
+Generation is deterministic for the same month, inputs, and locked entries.

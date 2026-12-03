@@ -22,8 +22,7 @@
 - Seed: `MONGODB_URI="<atlas-uri>" npm run seed` (creates demo data plus Dec 2026 and Feb 2027
   rosters). Re-running is idempotent; `FORCE=true` wipes and reseeds.
 
-Production verification (see `SUBMISSION_CHECKLIST.md`): 45/45 API checks and 12/12 browser
-checks passed against the live URLs, and GitHub Actions CI is green on `master`.
+Verified on 2026-12-03. Render deployed API commit `962e2b6` and Vercel reported the public alias Ready. The production health route reported MongoDB connected, and authenticated reads returned the expected sample data. See [Testing](TESTING.md) for the smoke results.
 
 > Render free services spin down after inactivity; the first request after idle can take
 > ~50 seconds.
@@ -63,7 +62,7 @@ NODE_ENV=production node server/dist/index.js   # API on :PORT
 
 - Point the static host's SPA fallback at `client/dist/index.html`.
 - Proxy `/api` → Node process (same pattern as the Vite dev proxy).
-- Terminate TLS at the load balancer; set `CLIENT_ORIGIN` to the HTTPS origin.
+- Terminate TLS at the load balancer; set `CORS_ORIGINS` to the HTTPS origin.
 
 **Docker (sketch):** multi-stage build → `node:20-slim` runtime running
 `node server/dist/index.js`, with `client/dist` copied for an optional single-container

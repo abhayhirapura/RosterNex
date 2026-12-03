@@ -48,6 +48,8 @@ required = config.minStaffingByWeekday[wd] ?? config.defaultMinStaffing ?? proce
 Shift requirements come from `config.shiftRequirements` (else process `defaultShift`, else `GEN`).
 Difficulty = number of eligible employees (rarest demands scheduled first).
 
+When a saved roster is revalidated, coverage counts distinct eligible workers per demand. Approved leave, comp-off, or a change in availability can reduce coverage even while the old shift remains visible for repair.
+
 ## Eligibility (`eligibility.ts`)
 
 An employee may cover a demand only if **all** hold:

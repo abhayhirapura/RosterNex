@@ -108,6 +108,22 @@ check('dashboard 66 warnings', d?.conflicts?.warning === 66, String(d?.conflicts
 
 const pods = await req('/pods', { token: mToken });
 check('five active pods in DB', pods.status === 200 && pods.json?.data?.filter((pod) => pod.active).length === 5);
+const brands = await req('/brands', { token: mToken });
+const calendars = new Set(brands.json?.data?.map((brand) => brand.calendarType));
+check('sample brands represent calendars A, B, and C', brands.status === 200
+  && ['A', 'B', 'C'].every((calendar) => calendars.has(calendar)));
+const assignments = await req('/assignments?type=primary', { token: mToken });
+const primaryStaff = new Map();
+for (const allocation of assignments.json?.data ?? []) {
+  if (!allocation.active || !allocation.brand?._id || !allocation.employee?._id) continue;
+  const staff = primaryStaff.get(allocation.brand._id) ?? new Set();
+  staff.add(allocation.employee._id);
+  primaryStaff.set(allocation.brand._id, staff);
+}
+const primaryCounts = [...primaryStaff.values()].map((staff) => staff.size);
+check('20 single-primary brands and five multi-primary brands', assignments.status === 200
+  && primaryCounts.filter((count) => count === 1).length === 20
+  && primaryCounts.filter((count) => count === 2 || count === 3).length === 5);
 const restrictedUser = await req('/auth/users', { method: 'POST', token: mToken, body: {} });
 check('public demo manager cannot provision accounts', restrictedUser.status === 403);
 const restrictedDelete = await req('/assignments/000000000000000000000000', { method: 'DELETE', token: mToken });
