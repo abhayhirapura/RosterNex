@@ -22,11 +22,11 @@ This audit distinguishes observations from the deployed browser, browser workflo
 | Pod management | Create a pod and assign team members | Local browser persists a pod and uses it in employee creation | PASS |
 | Changing pod lead on an existing pod | Persist an eligible lead | Edit form exists; setting an existing member as lead was not independently exercised | NOT TESTED |
 | Brand creation, calendar, pod, and minimum rule | Save the brand's assigned pod and brand/process policy | Local browser creates the brand, chooses calendar B, checks its pod, creates a calendar-C rule with minimum two, and checks the rule after refresh | PASS |
-| All brand calendar exception editors | Configure custom weekdays, staffing by day, and dated overrides in the browser | Default rule, active flag and calendar override are editable; dated and weekday override editing is still API-only | FAIL |
+| All brand calendar exception editors | Configure custom weekdays, staffing by day, and dated overrides in the browser | Manager browser forms edit brand and process weekdays, per-weekday minimums, and dated open/close/staffing exceptions; Chromium reopens saved values after refresh | PASS |
 | Process creation and shift options | Save a process using an actual configured shift | Browser creates a process with MOR and verifies the row; options come from the Shift API | PASS |
 | Process edit and deletion | Update or remove eligible process records | Existing edit form was not exercised to persistence; public deletion is restricted | NOT TESTED |
 | Primary and backup resource assignments | Save each type and filter results after refreshing | Local browser posts actual assignment records and verifies both filtered rows after reload | PASS |
-| Resource assignment edit and hard removal | Support safe changes without allowing deletion of shared data | Public hard removal remains restricted server-side; permanent deletion is hidden; resource assignment editing has no browser form | FAIL |
+| Resource assignment edit and hard removal | Support safe changes without allowing deletion of shared data | Managers can edit assignment owner, scope, type, effective dates and active state; a browser test edits and reloads an end date. Destructive removal remains restricted for public demo accounts | PASS |
 | Settings tabs | Load shifts, holidays, weekly offs, skills and availability | Browser navigates the shift, holiday, weekly-off, skills and availability tabs | PASS |
 | Shift, holiday, weekly-off, skill and availability writes | Save operating settings and keep weekday availability after reload | Browser creates a shift, holiday, employee-specific weekly-off rule and skill, and checks an availability change after reload | PASS |
 | All settings edits, exceptions, deletion and downstream scenarios | Verify each control and policy combination end to end | Settings creation and one weekday update were exercised. Other editing and propagation scenarios remain open | NOT TESTED |
@@ -67,6 +67,8 @@ This audit distinguishes observations from the deployed browser, browser workflo
 | Calendar B incorrectly opened on a public holiday that fell on Sunday | Sunday was checked before the holiday | Unit regression verifies Sunday holidays take precedence for calendar B |
 | Employee dashboard navigation looped back to My Roster and the pod lead dashboard advertised the forbidden audit link | Sidebar and dashboard links disagreed with the role guards | Added a role-scoped employee dashboard, scoped lead metrics, and removed the forbidden lead link |
 | Employees had no self-service leave cancellation and approvals went to an employee document ID | Decision route required reviewer privileges and notification references are user IDs | Added owner-scoped pending cancellation and corrected notification recipients and links. Browser and API regressions cover these cases |
+| Production Notifications page went blank after loading | The header and inbox used the same React Query key with different cached data shapes; the header stored `{ data, meta }`, while the inbox treated that object as an array and crashed during list operations | Both now consume one validated, normalized query. Chromium reproduced the production `f.some is not a function` exception before deployment and verifies the inbox and retry/error states locally; production route verification follows the release |
+| Calendar rules and resource assignments had API-only edits | Browser screens exposed create/read controls but omitted operating-rule exceptions and assignment updates | Added manager editors for brand/process calendar exceptions and staffing minima, plus resource-assignment updates. Browser tests save, reload, and reopen these values |
 
 ## Original Datastraw assessment traceability
 
@@ -78,7 +80,7 @@ The original assessment asks for a working rostering application and a demonstra
 | 3A · Employee and pod management | Browser creates a pod, allocates an employee, changes capacity and deactivates that employee | PASS |
 | 3A · Primary and backup resources | Browser creates and filters both types, with persistence checked on refresh | PASS |
 | 3B · Brand/process-specific calendars and minimum coverage | Browser creates a brand and rule; independent December recount uses the site's persisted rules; Sunday holiday regression exercises Calendar B | PASS |
-| 3B · All custom calendar overrides through the browser | Dated and weekday overrides are not editable through the browser | FAIL |
+| 3B · All custom calendar overrides through the browser | Chromium saves brand and brand-process working weekdays, weekday staffing minima and dated exceptions, then reloads and reopens the forms to verify persisted values | PASS |
 | 3C · Generate a roster that respects constraints | Browser generates December and recounts coverage. Engine and API checks exercise rules and stored entries | PASS |
 | 3D · Identify infeasible demand, validate changes, and show alternatives | December warnings and February shortage both render. Browser applies a backup after a leave-driven gap and verifies the no-backup case separately | PASS |
 | 3E · Five views, manual editing and validation | Browser coverage includes five views, period changes, removal of allocations and locking | PASS |
@@ -139,7 +141,7 @@ For a repeatable browser recording rehearsal, run `node scripts/audit-local.mjs 
 |---|---|
 | Unit tests | 64 passed |
 | API integration tests with disposable MongoDB | 33 passed |
-| Full local Chromium audit | 30 passed |
+| Full local Chromium audit across manager, pod lead and employee flows | 37 passed |
 | TypeScript, lint, and production builds | Passed |
 
 The Chromium audit watches for browser exceptions and API 5xx responses. Write tests assert resulting UI state or a specific API response, and reopen selected records after refreshing. They do not infer successful persistence from a toast alone.

@@ -39,14 +39,13 @@ for (const role of roles) {
 test('slow inbox loading and a malformed response stay visible, with retry on error', async ({ page }) => {
   let release: () => void = () => {};
   const gate = new Promise<void>(resolve => { release = resolve; });
-  let attempt = 0;
+  let phase: 'unavailable' | 'invalid' | 'recovered' = 'unavailable';
   await page.route(notificationEndpoint, async route => {
-    attempt++;
-    if (attempt === 1) {
+    if (phase === 'unavailable') {
       await gate;
       return route.fulfill({ status: 503, json: { success: false, error: { message: 'Service unavailable' } } });
     }
-    if (attempt === 2) {
+    if (phase === 'invalid') {
       return route.fulfill({ status: 200, json: { success: true, data: {} } });
     }
     return route.fulfill({ status: 200, json: { success: true, data: [], meta: { unread: 0 } } });
@@ -60,8 +59,10 @@ test('slow inbox loading and a malformed response stay visible, with retry on er
   }
   await loginRequest;
   await expect(page.getByRole('alert')).toContainText('Service unavailable');
+  phase = 'invalid';
   await page.getByRole('button', { name: 'Try again' }).click();
   await expect(page.getByRole('alert')).toContainText('invalid notification list');
+  phase = 'recovered';
   await page.getByRole('button', { name: 'Try again' }).click();
   await expect(page.getByText('No notifications', { exact: true })).toBeVisible();
 });

@@ -1,13 +1,13 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Plus, Trash2 } from 'lucide-react';
+import { Pencil, Plus, Trash2 } from 'lucide-react';
 import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { useToast } from '../components/ui/Toast';
 import { Button } from '../components/ui/Button';
 import { Badge } from '../components/ui/Badge';
 import { Card, CardContent } from '../components/ui/Card';
-import { Field, Select } from '../components/ui/Form';
+import { Field, Input, Select } from '../components/ui/Form';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui/Table';
 import { Dialog, ConfirmDialog } from '../components/ui/Dialog';
 import { TableSkeleton, EmptyState } from '../components/ui/Skeleton';
@@ -31,9 +31,13 @@ export function AssignmentsPage() {
   const isManager = user?.role === 'operationsManager';
   const canDelete = isManager && !user?.email.endsWith('@rosternex.demo');
   const [creating, setCreating] = useState(false);
+  const [editing, setEditing] = useState<Assignment | null>(null);
   const [deleting, setDeleting] = useState<Assignment | null>(null);
   const [typeFilter, setTypeFilter] = useState('');
   const [form, setForm] = useState({ employeeId: '', brandId: '', processId: '', type: 'primary', startDate: '2026-12-01' });
+  const [editForm, setEditForm] = useState({
+    employeeId: '', brandId: '', processId: '', type: 'primary', startDate: '', endDate: '', active: true,
+  });
 
   const { data: assignments, isLoading } = useQuery({
     queryKey: ['assignments'],
@@ -84,6 +88,27 @@ export function AssignmentsPage() {
     onError: (e: Error) => toast('error', 'Delete failed', e.message),
   });
 
+  const update = useMutation({
+    mutationFn: () => api(`/assignments/${editing!._id}`, {
+      method: 'PUT',
+      body: {
+        employee: editForm.employeeId,
+        brand: editForm.brandId,
+        process: editForm.processId || null,
+        type: editForm.type,
+        startDate: editForm.startDate,
+        endDate: editForm.endDate || null,
+        active: editForm.active,
+      },
+    }),
+    onSuccess: () => {
+      toast('success', 'Assignment updated');
+      setEditing(null);
+      queryClient.invalidateQueries({ queryKey: ['assignments'] });
+    },
+    onError: (e: Error) => toast('error', 'Update failed', e.message),
+  });
+
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -124,6 +149,7 @@ export function AssignmentsPage() {
                   <TableHead>Start</TableHead>
                   <TableHead>End</TableHead>
                   <TableHead>Status</TableHead>
+                  {isManager && <TableHead className="text-right">Actions</TableHead>}
                   {canDelete && <TableHead className="text-right" />}
                 </TableRow>
               </TableHeader>
@@ -147,6 +173,24 @@ export function AssignmentsPage() {
                     <TableCell>
                       <Badge variant={a.active ? 'success' : 'secondary'}>{a.active ? 'active' : 'inactive'}</Badge>
                     </TableCell>
+                    {isManager && (
+                      <TableCell className="text-right">
+                        <Button variant="ghost" size="sm" onClick={() => {
+                          setEditing(a);
+                          setEditForm({
+                            employeeId: a.employee._id,
+                            brandId: a.brand?._id || '',
+                            processId: a.process?._id || '',
+                            type: a.type,
+                            startDate: a.startDate,
+                            endDate: a.endDate || '',
+                            active: a.active,
+                          });
+                        }} aria-label="Edit assignment">
+                          <Pencil className="h-3.5 w-3.5" />
+                        </Button>
+                      </TableCell>
+                    )}
                     {canDelete && (
                       <TableCell className="text-right">
                         <Button variant="ghost" size="sm" onClick={() => setDeleting(a)} aria-label="Delete assignment">
@@ -202,6 +246,54 @@ export function AssignmentsPage() {
           <Button variant="outline" size="sm" onClick={() => setCreating(false)}>Cancel</Button>
           <Button size="sm" disabled={create.isPending || !form.employeeId || !form.brandId || !form.startDate} onClick={() => create.mutate()}>
             {create.isPending ? 'Creating…' : 'Create'}
+          </Button>
+        </div>
+      </Dialog>
+
+      <Dialog open={!!editing} onClose={() => setEditing(null)} title="Edit resource assignment" wide>
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <Field label="Employee" htmlFor="edit-a-emp">
+            <Select id="edit-a-emp" value={editForm.employeeId} onChange={(e) => setEditForm({ ...editForm, employeeId: e.target.value })}>
+              <option value="">Select…</option>
+              {employees.map((e) => <option key={e._id} value={e._id}>{e.name} ({e.empCode})</option>)}
+            </Select>
+          </Field>
+          <Field label="Brand" htmlFor="edit-a-brand">
+            <Select id="edit-a-brand" value={editForm.brandId} onChange={(e) => setEditForm({ ...editForm, brandId: e.target.value })}>
+              <option value="">Select a brand</option>
+              {brands.map((b) => <option key={b._id} value={b._id}>{b.code} · {b.name}</option>)}
+            </Select>
+          </Field>
+          <Field label="Process (optional)" htmlFor="edit-a-proc">
+            <Select id="edit-a-proc" value={editForm.processId} onChange={(e) => setEditForm({ ...editForm, processId: e.target.value })}>
+              <option value="">Any process</option>
+              {processes.map((p) => <option key={p._id} value={p._id}>{p.code} · {p.name}</option>)}
+            </Select>
+          </Field>
+          <Field label="Type" htmlFor="edit-a-type">
+            <Select id="edit-a-type" value={editForm.type} onChange={(e) => setEditForm({ ...editForm, type: e.target.value })}>
+              <option value="primary">primary</option>
+              <option value="backup">backup</option>
+            </Select>
+          </Field>
+          <Field label="Start date" htmlFor="edit-a-start">
+            <Input id="edit-a-start" type="date" value={editForm.startDate}
+              onChange={(e) => setEditForm({ ...editForm, startDate: e.target.value })} />
+          </Field>
+          <Field label="End date" htmlFor="edit-a-end">
+            <Input id="edit-a-end" type="date" value={editForm.endDate}
+              onChange={(e) => setEditForm({ ...editForm, endDate: e.target.value })} />
+          </Field>
+          <label className="self-end text-sm">
+            <input type="checkbox" checked={editForm.active}
+              onChange={(e) => setEditForm({ ...editForm, active: e.target.checked })} /> Active assignment
+          </label>
+        </div>
+        <div className="mt-5 flex justify-end gap-2">
+          <Button variant="outline" size="sm" onClick={() => setEditing(null)}>Cancel</Button>
+          <Button size="sm" disabled={update.isPending || !editForm.employeeId || !editForm.brandId || !editForm.startDate}
+            onClick={() => update.mutate()}>
+            {update.isPending ? 'Saving…' : 'Save'}
           </Button>
         </div>
       </Dialog>

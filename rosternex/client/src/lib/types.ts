@@ -19,6 +19,8 @@ export interface BrandLite {
   name: string;
   status?: string;
   calendarType?: string;
+  customWorkingWeekdays?: string[];
+  dateExceptions?: { date: string; closed?: boolean; open?: boolean; reason?: string }[];
   pod?: { _id: string; code: string; name: string } | null;
   client?: string;
 }

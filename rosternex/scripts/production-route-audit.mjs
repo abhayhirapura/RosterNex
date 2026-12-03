@@ -17,10 +17,20 @@ const profiles = [
   ['lead.cx', managerPages.filter(([path]) => !['/settings', '/audit'].includes(path)).concat([['/my-roster?y=2026&m=12','Employee-wise roster']])],
   ['emp.cx', [['/employee-dashboard','Employee dashboard'], ['/my-roster?y=2026&m=12','Employee-wise roster'], ...common]],
 ];
+async function navigate(page, url) {
+  const options = { waitUntil: 'domcontentloaded', timeout: 25_000 };
+  try {
+    await page.goto(url, options);
+  } catch (error) {
+    if (error.name !== 'TimeoutError' && !error.message.includes('net::ERR_TIMED_OUT')) throw error;
+    console.log(`Retry navigation after timeout: ${new URL(url).pathname}`);
+    await page.goto(url, options);
+  }
+}
 let failures = 0;
 try {
   const guest = await browser.newPage();
-  await guest.goto(base + '/notifications', { waitUntil: 'domcontentloaded' });
+  await navigate(guest, base + '/notifications');
   await guest.waitForURL(url => url.pathname === '/login');
   console.log('PASS guest inbox redirects to sign-in');
   await guest.close();
@@ -33,7 +43,7 @@ try {
       if (path.startsWith('/api/') && response.status() >= 500) errors.push(`${response.status()} ${path}`);
     });
     try {
-      await page.goto(base + '/login', { waitUntil: 'domcontentloaded' });
+      await navigate(page, base + '/login');
       await page.getByLabel('Email').fill(role + '@rosternex.demo');
       await page.getByLabel('Password').fill(password);
       const inbox = page.waitForResponse(response => new URL(response.url()).pathname === '/api/notifications');
@@ -46,9 +56,17 @@ try {
       await page.getByRole('heading', { name: 'Notifications', exact: true }).waitFor();
       await page.getByText(`${meta.unread} unread`, { exact: true }).waitFor();
       console.log(`PASS ${role} toolbar → inbox (${data.length} notifications, ${meta.unread} unread)`);
+      const open = page.getByRole('main').getByRole('link', { name: 'Open →', exact: true }).first();
+      if (await open.isVisible()) {
+        const destination = new URL(await open.getAttribute('href'), base);
+        await open.click();
+        await page.waitForURL(url => url.pathname === destination.pathname);
+        await page.getByRole('main').getByRole('heading', { level: 1 }).first().waitFor();
+        console.log(`PASS ${role} notification link → ${destination.pathname}`);
+      }
       for (const [path, title] of paths) {
         try {
-          await page.goto(base + path, { waitUntil: 'domcontentloaded', timeout: 30_000 });
+          await navigate(page, base + path);
           await page.getByRole('heading', { name: new RegExp(`^${title}$`, 'i') }).waitFor({ timeout: 20_000 });
           console.log(`PASS ${role} ${path}`);
         } catch (error) {
