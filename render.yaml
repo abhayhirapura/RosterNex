@@ -5,7 +5,7 @@ services:
     plan: free
     region: oregon
     rootDir: rosternex
-    buildCommand: npm ci && npm run build -w server
+    buildCommand: npm ci --include=dev && npm run build -w server
     startCommand: npm run start -w server
     healthCheckPath: /api/health
     envVars:
