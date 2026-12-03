@@ -30,12 +30,7 @@ export function signToken(user: AuthUser): string {
 
 export function authenticate(req: Request, _res: Response, next: NextFunction): void {
   const header = req.headers.authorization || '';
-  let token = header.startsWith('Bearer ') ? header.slice(7) : '';
-  // Allow a token query param for direct file downloads (e.g. CSV export opened in a new tab).
-  if (!token && req.method === 'GET' && req.originalUrl.split('?')[0].endsWith('/export')) {
-    const q = req.query.token;
-    if (typeof q === 'string') token = q;
-  }
+  const token = header.startsWith('Bearer ') ? header.slice(7) : '';
   if (!token) return next(AppError.unauthorized());
   try {
     const payload = jwt.verify(token, env.jwtSecret) as jwt.JwtPayload;

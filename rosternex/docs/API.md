@@ -26,7 +26,7 @@ Roles: **M** = operationsManager, **L** = podLead (or M), **A** = any authentica
 
 | Method | Path | Role | Description |
 |--------|------|------|-------------|
-| GET | `/dashboard?year&month` | A | Totals, coverage %, conflict counts, workload per employee, upcoming holidays, recent changes |
+| GET | `/dashboard?year&month` | L | Totals, coverage %, conflict counts, workload per employee, upcoming holidays, recent changes |
 
 ## Employees / brands / processes / pods
 
@@ -76,7 +76,7 @@ Roles: **M** = operationsManager, **L** = podLead (or M), **A** = any authentica
 | POST | `/rosters/:id/recommend?year&month` | L | `{date,brandId,processId,shiftCode}` → ranked backup candidates with reasons |
 | POST | `/rosters/:id/backup` | L | `{date,brandId,processId,shiftCode,employeeId,asBackup?}` — apply backup + revalidate |
 | POST | `/rosters/:id/status` | L | `{status,note?}` — workflow transition (see below) |
-| GET | `/rosters/:id/export` | A | CSV download. Accepts `Authorization` header or `?token=` (used by browser `window.open` downloads). |
+| GET | `/rosters/:id/export` | A | CSV download via the bearer authorization header. Rows are scoped to the viewer. |
 
 ### Status workflow
 

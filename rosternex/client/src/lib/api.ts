@@ -86,7 +86,15 @@ export async function apiWithMeta<T = unknown>(
   return { data: payload.data as T, meta: payload.meta };
 }
 
-export function downloadUrl(path: string): string {
+export async function downloadCsv(path: string, filename: string) {
   const token = getToken();
-  return `${API_BASE}${path}${path.includes('?') ? '&' : '?'}token=${token ?? ''}`;
+  const headers = token ? { Authorization: `Bearer ${token}` } : undefined;
+  const response = await fetch(`${API_BASE}${path}`, { headers });
+  if (!response.ok) throw new ApiError(response.status, 'EXPORT_FAILED', 'CSV export failed');
+  const url = URL.createObjectURL(await response.blob());
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  link.click();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }

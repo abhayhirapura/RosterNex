@@ -1,3 +1,4 @@
+import { rosterEntryScope, visibleEmployees } from '../services/accessService.js';
 import type { Request, Response, NextFunction } from 'express';
 import { z } from 'zod';
 import {
@@ -51,15 +52,16 @@ export async function listEmployees(req: Request, res: Response, next: NextFunct
       const rx = { $regex: String(req.query.search), $options: 'i' };
       filter.$or = [{ name: rx }, { empCode: rx }, { email: rx }];
     }
+    const scopedFilter = { $and: [filter, await visibleEmployees(req.user)] };
     const [items, total] = await Promise.all([
-      Employee.find(filter)
+      Employee.find(scopedFilter)
         .populate('pod', 'code name')
         .populate('skills', 'code name')
         .sort({ empCode: 1 })
         .skip((page - 1) * limit)
         .limit(limit)
         .lean(),
-      Employee.countDocuments(filter),
+      Employee.countDocuments(scopedFilter),
     ]);
     ok(res, items, { total, page, limit });
   } catch (e) {
@@ -115,7 +117,7 @@ export async function updateEmployee(req: Request, res: Response, next: NextFunc
 
 export async function getEmployeeDetail(req: Request, res: Response, next: NextFunction) {
   try {
-    const emp = await Employee.findById(req.params.id)
+    const emp = await Employee.findOne({ $and: [{ _id: req.params.id }, await visibleEmployees(req.user)] })
       .populate('pod', 'code name')
       .populate('skills', 'code name')
       .lean();
@@ -335,7 +337,7 @@ export async function listAssignments(req: Request, res: Response, next: NextFun
     if (req.query.brand) filter.brand = req.query.brand;
     if (req.query.process) filter.process = req.query.process;
     if (req.query.type) filter.type = req.query.type;
-    const items = await ResourceAssignment.find(filter)
+    const items = await ResourceAssignment.find({ $and: [filter, await rosterEntryScope(req.user)] })
       .populate('employee', 'empCode name status')
       .populate('brand', 'code name')
       .populate('process', 'code name')

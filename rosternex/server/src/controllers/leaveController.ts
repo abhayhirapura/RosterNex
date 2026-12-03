@@ -5,7 +5,7 @@ import { AppError } from '../utils/errors.js';
 import { ok } from '../utils/response.js';
 import { audit } from '../services/auditService.js';
 import { revalidateRoster } from '../services/rosterService.js';
-import { assertCanManageEmployee } from '../services/accessService.js';
+import { assertCanManageEmployee, rosterEntryScope } from '../services/accessService.js';
 import { daysInMonth, isValidDateString, pad2 } from '../scheduling/dateUtils.js';
 import type { AuthUser } from '../middleware/auth.js';
 import mongoose from 'mongoose';
@@ -56,7 +56,7 @@ export async function listLeaves(req: Request, res: Response, next: NextFunction
     if (req.query.status) filter.status = req.query.status;
     if (req.query.from) filter.endDate = { $gte: String(req.query.from) };
     if (req.query.to) filter.startDate = { $lte: String(req.query.to) };
-    const items = await LeaveRequest.find(filter)
+    const items = await LeaveRequest.find({ $and: [filter, await rosterEntryScope(req.user)] })
       .populate('employee', 'empCode name pod')
       .sort({ startDate: -1 })
       .limit(200)
@@ -72,6 +72,7 @@ export async function createLeave(req: Request, res: Response, next: NextFunctio
     const body = leaveSchema.parse(req.body);
     assertValidRange(body.startDate, body.endDate);
     assertSelfOrManager(req.user, body.employee, 'Employees can only request their own leave');
+    if (req.user?.role === 'podLead') await assertCanManageEmployee(req.user, body.employee);
     const employee = await Employee.findById(body.employee).lean();
     if (!employee) throw AppError.badRequest('Employee not found');
     const doc = await LeaveRequest.create({ ...body, status: 'pending' });
@@ -138,7 +139,7 @@ export async function listCompOffs(req: Request, res: Response, next: NextFuncti
     const filter: Record<string, unknown> = {};
     if (req.query.employee) filter.employee = req.query.employee;
     if (req.query.status) filter.status = req.query.status;
-    const items = await CompOff.find(filter)
+    const items = await CompOff.find({ $and: [filter, await rosterEntryScope(req.user)] })
       .populate('employee', 'empCode name')
       .sort({ date: -1 })
       .limit(200)
@@ -156,6 +157,7 @@ export async function createCompOff(req: Request, res: Response, next: NextFunct
       throw AppError.badRequest('date must be a valid calendar date (YYYY-MM-DD)');
     }
     assertSelfOrManager(req.user, body.employee, 'Employees can only request their own comp-off');
+    if (req.user?.role === 'podLead') await assertCanManageEmployee(req.user, body.employee);
     const employee = await Employee.findById(body.employee).lean();
     if (!employee) throw AppError.badRequest('Employee not found');
     const doc = await CompOff.create({ ...body, status: 'pending' });

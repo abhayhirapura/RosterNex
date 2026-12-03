@@ -8,6 +8,7 @@ import authRoutes from './routes/auth.js';
 import configRoutes from './routes/config.js';
 import apiRoutes from './routes/api.js';
 import mongoose from 'mongoose';
+import { AppError } from './utils/errors.js';
 
 export function createApp() {
   const app = express();
@@ -20,7 +21,7 @@ export function createApp() {
         if (!origin || env.corsOrigins.includes(origin) || env.corsOrigins.includes('*')) {
           cb(null, true);
         } else {
-          cb(new Error('Not allowed by CORS'));
+          cb(AppError.forbidden('Not allowed by CORS'));
         }
       },
       credentials: true,

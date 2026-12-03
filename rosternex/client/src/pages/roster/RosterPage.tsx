@@ -4,7 +4,7 @@ import { useParams, useSearchParams } from 'react-router-dom';
 import {
   Play, FileDown, RefreshCw, Send, Check, X, Upload, CalendarClock,
 } from 'lucide-react';
-import { api, apiWithMeta, downloadUrl } from '../../lib/api';
+import { api, apiWithMeta, downloadCsv } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { useToast } from '../../components/ui/Toast';
 import { Button } from '../../components/ui/Button';
@@ -226,7 +226,8 @@ export function RosterPage() {
 
   const exportCsv = () => {
     if (!roster) return;
-    window.open(downloadUrl(`/rosters/${roster._id}/export`), '_blank');
+    void downloadCsv(`/rosters/${roster._id}/export`, `roster-${year}-${month}.csv`)
+      .catch((error: Error) => toast('error', 'Export failed', error.message));
   };
 
   if (isLoading) {
@@ -284,9 +285,9 @@ export function RosterPage() {
           <Button variant="outline" size="sm" onClick={exportCsv}>
             <FileDown className="h-3.5 w-3.5" /> Export CSV
           </Button>
-          <Button variant="outline" size="sm" onClick={() => setShowVersions(true)}>
+          {isManager && <Button variant="outline" size="sm" onClick={() => setShowVersions(true)}>
             <CalendarClock className="h-3.5 w-3.5" /> Versions
-          </Button>
+          </Button>}
           {canEdit && STATUS_FLOW[roster.status]?.map((f) => (
             <Button
               key={f.next}

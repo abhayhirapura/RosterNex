@@ -1,0 +1,254 @@
+const API = process.env.API_BASE || 'https://rosternex-api.onrender.com/api';
+const WEB = process.env.WEB_BASE || 'https://rosternex.vercel.app';
+const PASSWORD = process.env.ROSTERNEX_DEMO_PASSWORD;
+if (!PASSWORD) throw new Error('Set ROSTERNEX_DEMO_PASSWORD from the public demo credentials in README.md');
+
+let pass = 0;
+let fail = 0;
+const failures = [];
+
+function check(name, cond, detail = '') {
+  if (cond) {
+    pass += 1;
+    console.log(`PASS  ${name}`);
+  } else {
+    fail += 1;
+    failures.push(`${name}${detail ? `: ${detail}` : ''}`);
+    console.log(`FAIL  ${name}${detail ? ` -- ${detail}` : ''}`);
+  }
+}
+
+async function req(path, opts = {}) {
+  const { method = 'GET', token, body, headers = {}, rawBody } = opts;
+  const h = { ...headers };
+  if (token) h.Authorization = `Bearer ${token}`;
+  let payload;
+  if (rawBody !== undefined) {
+    payload = rawBody;
+    if (!h['Content-Type']) h['Content-Type'] = 'application/json';
+  } else if (body !== undefined) {
+    payload = JSON.stringify(body);
+    h['Content-Type'] = 'application/json';
+  }
+  const res = await fetch(API + path, { method, headers: h, body: payload, signal: AbortSignal.timeout(90_000) });
+  const text = await res.text();
+  let json;
+  try {
+    json = JSON.parse(text);
+  } catch {
+    json = undefined;
+  }
+  return { status: res.status, headers: res.headers, text, json };
+}
+
+async function login(email) {
+  return req('/auth/login', { method: 'POST', body: { email, password: PASSWORD } });
+}
+
+function bodyErr(r) {
+  return r.json?.error?.code ?? '';
+}
+
+const health = await req('/health');
+check('health 200', health.status === 200, `status=${health.status}`);
+check('health db connected', health.json?.data?.db === 'connected', JSON.stringify(health.json?.data));
+check('health env production', health.json?.data?.env === 'production', String(health.json?.data?.env));
+check('rate limit headers', health.headers.has('ratelimit-limit'));
+check('helmet nosniff', health.headers.get('x-content-type-options') === 'nosniff');
+
+const origin = WEB;
+const preflight = await req('/auth/login', {
+  method: 'OPTIONS',
+  headers: {
+    Origin: origin,
+    'Access-Control-Request-Method': 'POST',
+    'Access-Control-Request-Headers': 'content-type',
+  },
+});
+check('CORS preflight 204', preflight.status === 204, `status=${preflight.status}`);
+check(
+  'CORS preflight allow-origin',
+  preflight.headers.get('access-control-allow-origin') === origin,
+  String(preflight.headers.get('access-control-allow-origin'))
+);
+
+const evil = await req('/auth/login', {
+  method: 'OPTIONS',
+  headers: { Origin: 'https://evil.example', 'Access-Control-Request-Method': 'POST' },
+});
+check('CORS evil origin blocked', evil.status === 403 && !evil.headers.get('access-control-allow-origin'));
+
+const webRes = await fetch(WEB, { redirect: 'follow' });
+const webHtml = await webRes.text();
+check('frontend 200', webRes.status === 200, `status=${webRes.status}`);
+check('frontend title', /<title>RosterNex<\/title>/.test(webHtml));
+const assetPath = webHtml.match(/src="(\/assets\/[^"]+\.js)"/)?.[1];
+let assetOk = false;
+if (assetPath) {
+  const asset = await fetch(WEB + assetPath);
+  const js = await asset.text();
+  assetOk = asset.status === 200 && js.includes(API);
+}
+check('frontend bundle points to live API', assetOk, assetPath || 'no asset found');
+
+const managerLogin = await login('manager@rosternex.demo');
+check('manager login 200', managerLogin.status === 200, `status=${managerLogin.status}`);
+check('manager role', managerLogin.json?.data?.user?.role === 'operationsManager', String(managerLogin.json?.data?.user?.role));
+const mToken = managerLogin.json?.data?.token;
+check('manager token issued', typeof mToken === 'string' && mToken.length > 50);
+
+const dashboard = await req('/dashboard?year=2026&month=12', { token: mToken });
+check('dashboard 200', dashboard.status === 200, bodyErr(dashboard));
+const d = dashboard.json?.data;
+check('dashboard 30 active employees', d?.totals?.activeEmployees === 30, String(d?.totals?.activeEmployees));
+check('dashboard 25 active brands', d?.totals?.activeBrands === 25, String(d?.totals?.activeBrands));
+check('dashboard coverage 100', d?.coverage?.coveragePct === 100, String(d?.coverage?.coveragePct));
+check('dashboard 0 blocking', d?.conflicts?.blocking === 0, String(d?.conflicts?.blocking));
+check('dashboard 66 warnings', d?.conflicts?.warning === 66, String(d?.conflicts?.warning));
+
+const rosterList = await req('/rosters', { token: mToken });
+check('roster list 200', rosterList.status === 200, bodyErr(rosterList));
+const rosters = Array.isArray(rosterList.json?.data) ? rosterList.json.data : [];
+check('roster list has demo months', rosters.some((r) => r.year === 2026 && r.month === 12) && rosters.some((r) => r.year === 2027 && r.month === 2), `count=${rosters.length}`);
+
+const byMonth0 = await req('/rosters/by-month?year=2026&month=12', { token: mToken });
+check('seeded roster read 200', byMonth0.status === 200, bodyErr(byMonth0));
+const bm0 = byMonth0.json?.data;
+check('seeded entries present', Array.isArray(bm0?.entries) && bm0.entries.length > 900, `entries=${bm0?.entries?.length}`);
+check('seeded coverage 100', bm0?.roster?.metrics?.coveragePct === 100, String(bm0?.roster?.metrics?.coveragePct));
+check('seeded 0 blocking / 66 warnings', bm0?.blockingConflicts === 0 && bm0?.warningConflicts === 66, `${bm0?.blockingConflicts}/${bm0?.warningConflicts}`);
+
+const rosterId = bm0?.roster?._id;
+const bm = bm0;
+const feb = await req('/rosters/by-month?year=2027&month=2', { token: mToken });
+check('February has an intentional blocking conflict',
+  feb.status === 200 && feb.json?.data?.blockingConflicts === 1
+    && feb.json?.data?.roster?.metrics?.coveragePct === 99.85);
+
+const blocking = await req(`/rosters/${rosterId}/conflicts?severity=blocking&limit=200`, { token: mToken });
+check('blocking conflicts empty', blocking.status === 200 && blocking.json?.meta?.total === 0 && blocking.json?.data?.length === 0, `total=${blocking.json?.meta?.total}`);
+
+const warnings = await req(`/rosters/${rosterId}/conflicts?severity=warning&limit=200`, { token: mToken });
+check('warning conflicts 66', warnings.status === 200 && warnings.json?.meta?.total === 66 && warnings.json?.data?.length === 66, `total=${warnings.json?.meta?.total} len=${warnings.json?.data?.length}`);
+
+const csv = await req(`/rosters/${rosterId}/export`, { token: mToken });
+check('authenticated export 200', csv.status === 200, `status=${csv.status}`);
+check('export content-type csv', String(csv.headers.get('content-type')).includes('text/csv'), String(csv.headers.get('content-type')));
+check('export has CSV header + rows', csv.text.length > 1000 && /date/i.test(csv.text.split('\n')[0]), `bytes=${csv.text.length}`);
+
+const noAuthExport = await req(`/rosters/${rosterId}/export`);
+check('export without token 401', noAuthExport.status === 401, `status=${noAuthExport.status}`);
+
+const workEntry = (bm?.entries || []).find((e) => e.status === 'working' && e.shiftCode && e.allocations?.length);
+let recommendOk = false;
+let recommendDetail = 'no suitable working entry';
+if (workEntry) {
+  const a = workEntry.allocations[0];
+  const rec = await req(`/rosters/${rosterId}/recommend?year=2026&month=12`, {
+    method: 'POST',
+    token: mToken,
+    body: { date: workEntry.date, brandId: a.brand, processId: a.process, shiftCode: workEntry.shiftCode },
+  });
+  const arr = rec.json?.data;
+  recommendOk = rec.status === 200 && Array.isArray(arr) && arr.every((c) => typeof c.score === 'number' && Array.isArray(c.reasons));
+  recommendDetail = `status=${rec.status} len=${Array.isArray(arr) ? arr.length : 'n/a'}`;
+}
+check('backup recommendations', recommendOk, recommendDetail);
+
+const audit = await req('/audit?page=1&limit=20&action=roster.generate', { token: mToken });
+check('manager audit 200', audit.status === 200, bodyErr(audit));
+check('audit records roster.generate', Array.isArray(audit.json?.data) && audit.json.data.some((x) => x.action === 'roster.generate'));
+
+const notif = await req('/notifications', { token: mToken });
+check('notifications 200', notif.status === 200, bodyErr(notif));
+check('notifications meta.unread', typeof notif.json?.meta?.unread === 'number', JSON.stringify(notif.json?.meta));
+
+const employees = await req('/employees?limit=200', { token: mToken });
+check('employees 200', employees.status === 200, bodyErr(employees));
+const empList = Array.isArray(employees.json?.data) ? employees.json.data : [];
+check('30 active employees in DB', empList.filter((e) => e.status === 'active').length === 30, `count=${empList.length}`);
+
+const empLogin = await login('emp.cx@rosternex.demo');
+check('employee login 200', empLogin.status === 200, `status=${empLogin.status}`);
+const eUser = empLogin.json?.data?.user;
+const eToken = empLogin.json?.data?.token;
+check('employee role', eUser?.role === 'employee', String(eUser?.role));
+check('employee id linked', /^[a-f0-9]{24}$/.test(String(eUser?.employeeId)), String(eUser?.employeeId));
+
+const me = await req('/auth/me', { token: eToken });
+check('employee /auth/me 200', me.status === 200, bodyErr(me));
+check('employee /auth/me id matches', String(me.json?.data?.user?.employeeId || me.json?.data?.employeeId) === String(eUser?.employeeId), JSON.stringify(me.json?.data?.user?.employeeId || me.json?.data?.employeeId));
+
+const empRead = await req('/rosters/by-month?year=2026&month=12', { token: eToken });
+const ownEntries = empRead.json?.data?.entries;
+check('employee roster is self-only', empRead.status === 200 && ownEntries?.length > 0
+  && ownEntries.every((entry) => entry.employee === eUser?.employeeId));
+const selfEmployees = await req('/employees', { token: eToken });
+const selfCode = selfEmployees.json?.data?.[0]?.empCode;
+check('employee directory is self-only', selfEmployees.json?.data?.length === 1);
+const selfCsv = await req(`/rosters/${rosterId}/export`, { token: eToken });
+check('employee CSV is self-only', selfCsv.status === 200 && selfCode
+  && selfCsv.text.trim().split('\n').slice(1).length === ownEntries?.length
+  && selfCsv.text.trim().split('\n').slice(1).every((row) => row.split(',')[1] === selfCode));
+const ownLeaves = await req('/leaves', { token: eToken });
+check('employee leave list is self-only', ownLeaves.status === 200
+  && ownLeaves.json?.data?.every((leave) => leave.employee?._id === eUser?.employeeId));
+
+const empGen = await req('/rosters/generate', { method: 'POST', token: eToken, body: { year: 2026, month: 12 } });
+check('employee cannot generate (403)', empGen.status === 403, `status=${empGen.status}`);
+
+const empAudit = await req('/audit', { token: eToken });
+check('employee cannot view audit (403)', empAudit.status === 403, `status=${empAudit.status}`);
+
+const other = empList.find((e) => String(e._id) !== String(eUser?.employeeId));
+if (other) {
+  const foreignLeave = await req('/leaves', {
+    method: 'POST',
+    token: eToken,
+    body: { employee: String(other._id), type: 'planned', startDate: '2027-07-01', endDate: '2027-07-02', reason: 'smoke' },
+  });
+  check('employee cannot request leave for others (403)', foreignLeave.status === 403, `status=${foreignLeave.status} ${bodyErr(foreignLeave)}`);
+} else {
+  check('employee cannot request leave for others (403)', false, 'no other employee found');
+}
+
+const leadLogin = await login('lead.cx@rosternex.demo');
+check('pod lead login 200', leadLogin.status === 200, `status=${leadLogin.status}`);
+const lUser = leadLogin.json?.data?.user;
+const lToken = leadLogin.json?.data?.token;
+check('pod lead role', lUser?.role === 'podLead', String(lUser?.role));
+
+const leadGen = await req('/rosters/generate', { method: 'POST', token: lToken, body: { year: 2026, month: 12 } });
+check('pod lead cannot generate (403)', leadGen.status === 403, `status=${leadGen.status}`);
+
+const leadAudit = await req('/audit', { token: lToken });
+check('pod lead cannot view audit (403)', leadAudit.status === 403, `status=${leadAudit.status}`);
+
+const leadRead = await req('/rosters/by-month?year=2026&month=12', { token: lToken });
+const leadPod = empList.find((e) => e._id === lUser?.employeeId)?.pod?._id;
+const team = new Set(empList.filter((e) => e.pod?._id === leadPod).map((e) => e._id));
+const teamEntries = leadRead.json?.data?.entries;
+check('pod lead roster is scoped to their team', leadRead.status === 200 && leadPod
+  && teamEntries?.length > 0 && teamEntries.every((entry) => team.has(entry.employee)));
+const crossPodEntry = bm.entries.find((entry) => !team.has(entry.employee));
+const crossPod = await req(`/rosters/${rosterId}/entries/${crossPodEntry._id}`, {
+  method: 'PATCH', token: lToken, body: {},
+});
+check('pod lead cannot edit another pod', crossPod.status === 403);
+
+
+const badMonth = await req('/rosters/by-month?year=2026&month=13', { token: mToken });
+check('invalid month rejected (400)', badMonth.status === 400, `status=${badMonth.status}`);
+
+const malformed = await req('/auth/login', { method: 'POST', rawBody: '{' });
+check('malformed JSON rejected (400)', malformed.status === 400, `status=${malformed.status}`);
+
+const huge = await req('/auth/login', { method: 'POST', rawBody: `{"email":"${'a'.repeat(1_100_000)}","password":"x"}` });
+check('oversized body rejected (413)', huge.status === 413, `status=${huge.status}`);
+
+console.log(`\nRESULT ${pass} passed, ${fail} failed`);
+if (fail) {
+  console.log('FAILURES:');
+  for (const f of failures) console.log(' - ' + f);
+  process.exit(1);
+}

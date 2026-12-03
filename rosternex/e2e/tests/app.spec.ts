@@ -179,11 +179,11 @@ test.describe('management pages', () => {
     await expect(page.getByRole('columnheader', { name: 'Off day' })).toBeVisible();
   });
 
-  test('audit log records roster activity', async ({ page }) => {
+  test('audit log records sign-in activity', async ({ page }) => {
     await page.goto('/audit');
     await expect(page.getByRole('heading', { name: 'Audit log' })).toBeVisible();
-    await page.getByLabel('Action').selectOption('roster.generate');
-    await expect(page.getByRole('cell', { name: 'roster.generate' }).first()).toBeVisible({ timeout: 15_000 });
+    await page.getByLabel('Action').selectOption('login');
+    await expect(page.getByRole('cell', { name: 'login', exact: true }).first()).toBeVisible({ timeout: 15_000 });
   });
 });
 

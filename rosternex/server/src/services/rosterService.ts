@@ -12,7 +12,7 @@ import { recommendBackups } from '../scheduling/backup.js';
 import type { EngineEntry, SchedContext, ValidationConflict } from '../scheduling/types.js';
 import { AppError } from '../utils/errors.js';
 import type { AuthUser } from '../middleware/auth.js';
-import { assertCanManageEmployee } from './accessService.js';
+import { assertCanManageEmployee, rosterEntryScope } from './accessService.js';
 import mongoose from 'mongoose';
 
 function oid(id?: string | null): mongoose.Types.ObjectId | null {
@@ -472,10 +472,10 @@ export async function validateOnly(rosterId: string) {
   return { conflicts, blocking, warning, entryCount: entries.length };
 }
 
-export async function exportRosterCsv(rosterId: string): Promise<string> {
+export async function exportRosterCsv(rosterId: string, user: AuthUser | undefined): Promise<string> {
   const roster = await MonthlyRoster.findById(rosterId);
   if (!roster) throw AppError.notFound('Roster not found');
-  const entries = await DailyRosterEntry.find({ roster: rosterId })
+  const entries = await DailyRosterEntry.find({ roster: rosterId, ...await rosterEntryScope(user) })
     .populate('employee', 'empCode name')
     .populate('allocations.brand', 'code name')
     .populate('allocations.process', 'code name')

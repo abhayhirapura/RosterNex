@@ -38,7 +38,7 @@ const router = Router();
 router.use(authenticate);
 
 /* Dashboard */
-router.get('/dashboard', getDashboard);
+router.get('/dashboard', requireManagerOrLead, getDashboard);
 
 /* Employees */
 router.get('/employees', listEmployees);

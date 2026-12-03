@@ -349,12 +349,30 @@ describe('audit trail', () => {
 });
 
 describe('audit hardening', () => {
-  it('exports CSV when the token is supplied as a query param (browser download)', async () => {
+  it('rejects query-string tokens for CSV exports', async () => {
     const res = await request(app).get(
       `/api/rosters/${rosterId}/export?token=${encodeURIComponent(managerToken)}`
     );
-    expect(res.status).toBe(200);
-    expect(res.headers['content-type']).toContain('text/csv');
+    expect(res.status).toBe(401);
+  });
+
+  it('scopes employee roster entries, CSV, and leave reads', async () => {
+    const auth = { Authorization: `Bearer ${employeeToken}` };
+    const me = await request(app).get('/api/auth/me').set(auth);
+    const roster = await request(app).get('/api/rosters/by-month?year=2026&month=12').set(auth);
+    expect(roster.status).toBe(200);
+    expect(roster.body.data.entries.length).toBeGreaterThan(0);
+    expect(new Set(roster.body.data.entries.map((entry: { employee: string }) => entry.employee)))
+      .toEqual(new Set([me.body.data.employeeId]));
+    expect(roster.body.data.versions).toEqual([]);
+    const csv = await request(app).get(`/api/rosters/${rosterId}/export`).set(auth);
+    expect(csv.status).toBe(200);
+    expect(new Set(csv.text.trim().split('\n').slice(1).map((line: string) => line.split(',')[1])))
+      .toEqual(new Set([me.body.data.employee.empCode]));
+    const leaves = await request(app).get('/api/leaves').set(auth);
+    expect(leaves.status).toBe(200);
+    expect(leaves.body.data.every((leave: { employee: { _id: string } }) => leave.employee._id === me.body.data.employeeId))
+      .toBe(true);
   });
 
   it('rejects out-of-range month requests', async () => {

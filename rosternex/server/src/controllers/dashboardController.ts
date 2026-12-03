@@ -13,6 +13,7 @@ import { loadSchedContext } from '../scheduling/context.js';
 import { buildDemands } from '../scheduling/calendar.js';
 import { ok } from '../utils/response.js';
 import { listMonthDates } from '../scheduling/dateUtils.js';
+import { visibleEmployees } from '../services/accessService.js';
 
 /**
  * Dashboard metrics — all numbers derived from real persisted data.
@@ -123,15 +124,18 @@ export async function getDashboard(req: Request, res: Response, next: NextFuncti
         severity: 'warning',
         resolved: false,
       }),
-      (await import('../models/Audit.js')).AuditLog.find({ entity: { $in: ['MonthlyRoster', 'DailyRosterEntry'] } })
-        .sort({ createdAt: -1 })
-        .limit(8)
-        .lean(),
-      Employee.find({ status: 'active' }).select('empCode name pod dailyCapacity').populate('pod', 'code name').lean(),
+      req.user?.role === 'operationsManager'
+        ? (await import('../models/Audit.js')).AuditLog.find({ entity: { $in: ['MonthlyRoster', 'DailyRosterEntry'] } })
+            .sort({ createdAt: -1 })
+            .limit(8)
+            .lean()
+        : [],
+      Employee.find({ status: 'active', ...await visibleEmployees(req.user) }).select('empCode name pod dailyCapacity').populate('pod', 'code name').lean(),
     ]);
 
     const empById = new Map(employees.map((e) => [String(e._id), e]));
     const workloadNamed = workloadByEmployee
+      .filter((w) => empById.has(w.employeeId))
       .map((w) => ({
         ...w,
         name: empById.get(w.employeeId)?.name ?? 'Unknown',

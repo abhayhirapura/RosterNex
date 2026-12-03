@@ -12,7 +12,7 @@ import {
 } from '../services/rosterService.js';
 import { loadSchedContext } from '../scheduling/context.js';
 import { recommendBackups } from '../scheduling/backup.js';
-import { podIdOfEmployee } from '../services/accessService.js';
+import { podIdOfEmployee, rosterEntryScope } from '../services/accessService.js';
 import { AppError } from '../utils/errors.js';
 import { ok } from '../utils/response.js';
 import type { Request, Response, NextFunction } from 'express';
@@ -48,11 +48,15 @@ export async function getRoster(req: Request, res: Response, next: NextFunction)
   try {
     const { year, month } = parseYearMonth(req.query.year, req.query.month);
     const roster = await getOrCreateRoster(year, month);
+    const scope = await rosterEntryScope(req.user);
+    const conflictFilter = { roster: roster._id, resolved: false, ...scope };
     const [entries, blocking, warning, versions] = await Promise.all([
-      DailyRosterEntry.find({ roster: roster._id }).lean(),
-      SchedulingConflict.countDocuments({ roster: roster._id, severity: 'blocking', resolved: false }),
-      SchedulingConflict.countDocuments({ roster: roster._id, severity: 'warning', resolved: false }),
-      RosterVersion.find({ roster: roster._id }).sort({ version: -1 }).limit(20).lean(),
+      DailyRosterEntry.find({ roster: roster._id, ...scope }).lean(),
+      SchedulingConflict.countDocuments({ ...conflictFilter, severity: 'blocking' }),
+      SchedulingConflict.countDocuments({ ...conflictFilter, severity: 'warning' }),
+      req.user?.role === 'operationsManager'
+        ? RosterVersion.find({ roster: roster._id }).sort({ version: -1 }).limit(20).lean()
+        : [],
     ]);
     ok(res, {
       roster,
@@ -101,10 +105,11 @@ export async function listConflicts(req: Request, res: Response, next: NextFunct
     if (req.query.pod) filter.pod = req.query.pod;
     if (req.query.resolved === 'false') filter.resolved = false;
     if (req.query.resolved === 'true') filter.resolved = true;
+    const scopedFilter = { $and: [filter, await rosterEntryScope(req.user)] };
     const page = Math.max(1, Number(req.query.page) || 1);
     const limit = Math.min(200, Number(req.query.limit) || 100);
     const [items, total] = await Promise.all([
-      SchedulingConflict.find(filter)
+      SchedulingConflict.find(scopedFilter)
         .sort({ severity: 1, date: 1, type: 1 })
         .skip((page - 1) * limit)
         .limit(limit)
@@ -113,7 +118,7 @@ export async function listConflicts(req: Request, res: Response, next: NextFunct
         .populate('employee', 'empCode name')
         .populate('pod', 'code name')
         .lean(),
-      SchedulingConflict.countDocuments(filter),
+      SchedulingConflict.countDocuments(scopedFilter),
     ]);
     ok(res, items, { total, page, limit });
   } catch (e) {
@@ -256,7 +261,7 @@ export async function postRecommend(req: Request, res: Response, next: NextFunct
 
 export async function exportCsv(req: Request, res: Response, next: NextFunction) {
   try {
-    const csv = await exportRosterCsv(req.params.id);
+    const csv = await exportRosterCsv(req.params.id, req.user);
     res.setHeader('Content-Type', 'text/csv');
     res.setHeader('Content-Disposition', `attachment; filename="roster-${req.params.id}.csv"`);
     res.send(csv);
