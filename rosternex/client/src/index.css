@@ -1,0 +1,106 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --background: 210 20% 98%;
+    --foreground: 222 47% 11%;
+    --card: 0 0% 100%;
+    --card-foreground: 222 47% 11%;
+    --popover: 0 0% 100%;
+    --popover-foreground: 222 47% 11%;
+    --primary: 224 71% 45%;
+    --primary-foreground: 210 20% 98%;
+    --secondary: 214 32% 94%;
+    --secondary-foreground: 222 47% 16%;
+    --muted: 214 32% 94%;
+    --muted-foreground: 215 16% 42%;
+    --accent: 214 32% 94%;
+    --accent-foreground: 222 47% 16%;
+    --destructive: 0 72% 51%;
+    --destructive-foreground: 0 0% 100%;
+    --success: 152 60% 36%;
+    --success-foreground: 0 0% 100%;
+    --warning: 38 92% 45%;
+    --warning-foreground: 20 20% 10%;
+    --border: 214 32% 88%;
+    --input: 214 32% 85%;
+    --ring: 224 71% 45%;
+    --radius: 0.5rem;
+  }
+
+  .dark {
+    --background: 222 47% 8%;
+    --foreground: 210 20% 96%;
+    --card: 222 43% 12%;
+    --card-foreground: 210 20% 96%;
+    --popover: 222 43% 12%;
+    --popover-foreground: 210 20% 96%;
+    --primary: 217 91% 60%;
+    --primary-foreground: 222 47% 10%;
+    --secondary: 217 33% 20%;
+    --secondary-foreground: 210 20% 96%;
+    --muted: 217 33% 18%;
+    --muted-foreground: 215 16% 65%;
+    --accent: 217 33% 20%;
+    --accent-foreground: 210 20% 96%;
+    --destructive: 0 72% 55%;
+    --destructive-foreground: 0 0% 100%;
+    --success: 152 55% 45%;
+    --success-foreground: 222 47% 10%;
+    --warning: 38 92% 55%;
+    --warning-foreground: 20 20% 10%;
+    --border: 217 33% 22%;
+    --input: 217 33% 26%;
+    --ring: 217 91% 60%;
+  }
+
+  * {
+    @apply border-border;
+  }
+
+  body {
+    @apply bg-background text-foreground antialiased;
+    font-feature-settings: 'cv02', 'cv03', 'cv04';
+  }
+}
+
+/* Sticky roster grid helpers */
+.roster-grid th,
+.roster-grid td {
+  border-right: 1px solid hsl(var(--border));
+  border-bottom: 1px solid hsl(var(--border));
+}
+
+.roster-grid thead th {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  background: hsl(var(--card));
+}
+
+.roster-grid .sticky-col {
+  position: sticky;
+  left: 0;
+  z-index: 10;
+  background: hsl(var(--card));
+  min-width: 180px;
+  max-width: 220px;
+}
+
+.roster-grid thead .sticky-col {
+  z-index: 30;
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-thumb {
+  background: hsl(var(--border));
+  border-radius: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
