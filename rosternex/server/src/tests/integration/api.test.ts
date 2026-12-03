@@ -169,6 +169,11 @@ describe('roster generation & workflow', () => {
       .set('Authorization', `Bearer ${managerToken}`)
       .send({ status: 'weeklyOff' });
     expect(patch.status).toBe(409);
+    const leadReopen = await request(app)
+      .post(`/api/rosters/${rosterId}/status`)
+      .set('Authorization', `Bearer ${leadToken}`)
+      .send({ status: 'draft' });
+    expect(leadReopen.status).toBe(403);
     res = await to('draft');
     expect(res.body.data.status).toBe('draft');
   });
@@ -373,6 +378,16 @@ describe('audit hardening', () => {
     expect(leaves.status).toBe(200);
     expect(leaves.body.data.every((leave: { employee: { _id: string } }) => leave.employee._id === me.body.data.employeeId))
       .toBe(true);
+  });
+
+  it('blocks public demo managers from deleting shared data or creating users', async () => {
+    const auth = { Authorization: `Bearer ${managerToken}` };
+    for (const resource of ['assignments', 'brand-processes', 'weekly-off-rules', 'pods']) {
+      const response = await request(app).delete(`/api/${resource}/000000000000000000000000`).set(auth);
+      expect(response.status).toBe(403);
+    }
+    const user = await request(app).post('/api/auth/users').set(auth).send({});
+    expect(user.status).toBe(403);
   });
 
   it('rejects out-of-range month requests', async () => {

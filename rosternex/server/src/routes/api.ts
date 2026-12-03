@@ -28,7 +28,7 @@ import {
 } from '../controllers/leaveController.js';
 import { getDashboard } from '../controllers/dashboardController.js';
 import * as rosterCtrl from '../controllers/rosterController.js';
-import { authenticate, requireManager, requireManagerOrLead } from '../middleware/auth.js';
+import { authenticate, requireManager, requireManagerOrLead, requirePrivateManager } from '../middleware/auth.js';
 import { validateBody } from '../middleware/validate.js';
 import { z } from 'zod';
 import { AuditLog } from '../models/Audit.js';
@@ -55,13 +55,13 @@ router.put('/brands/:id', requireManager, updateBrand);
 router.get('/brand-processes', listConfigs);
 router.post('/brand-processes', requireManager, createConfig);
 router.put('/brand-processes/:id', requireManager, updateConfig);
-router.delete('/brand-processes/:id', requireManager, removeConfig);
+router.delete('/brand-processes/:id', requirePrivateManager, removeConfig);
 
 /* Assignments */
 router.get('/assignments', listAssignments);
 router.post('/assignments', requireManager, createAssignment);
 router.put('/assignments/:id', requireManager, updateAssignment);
-router.delete('/assignments/:id', requireManager, removeAssignment);
+router.delete('/assignments/:id', requirePrivateManager, removeAssignment);
 
 /* Leaves */
 router.get('/leaves', listLeaves);

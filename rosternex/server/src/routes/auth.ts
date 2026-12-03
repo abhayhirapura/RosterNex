@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { login, me, createUser } from '../services/authService.js';
-import { authenticate, requireManager } from '../middleware/auth.js';
+import { authenticate, requirePrivateManager } from '../middleware/auth.js';
 import { validateBody } from '../middleware/validate.js';
 import { authLimiter } from '../middleware/rateLimit.js';
 import { ok } from '../utils/response.js';
@@ -40,7 +40,7 @@ const createSchema = z.object({
   employeeId: z.string().optional().nullable(),
 });
 
-router.post('/users', authenticate, requireManager, validateBody(createSchema), async (req, res, next) => {
+router.post('/users', authenticate, requirePrivateManager, validateBody(createSchema), async (req, res, next) => {
   try {
     const user = await createUser(req.body);
     await audit(req.user, 'user.create', 'User', user.id, null, user);

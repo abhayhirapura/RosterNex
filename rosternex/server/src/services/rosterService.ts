@@ -412,8 +412,10 @@ export async function transitionStatus(
   if (!roster) throw AppError.notFound('Roster not found');
   // Pod leads may submit a draft for review or revert it, but approval/publishing
   // stays with operations managers.
-  if (user?.role === 'podLead' && target !== 'underReview' && target !== 'draft') {
-    throw AppError.forbidden('Only operations managers can approve or publish rosters');
+  if (user?.role === 'podLead' &&
+      ((target !== 'underReview' && target !== 'draft') ||
+        (roster.status !== 'draft' && roster.status !== 'underReview'))) {
+    throw AppError.forbidden('Pod leads can only move rosters between draft and review');
   }
   const allowed = STATUS_FLOW[roster.status] ?? [];
   if (!allowed.includes(target)) {

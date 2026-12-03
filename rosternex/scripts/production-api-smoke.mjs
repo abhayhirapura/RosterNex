@@ -106,6 +106,13 @@ check('dashboard coverage 100', d?.coverage?.coveragePct === 100, String(d?.cove
 check('dashboard 0 blocking', d?.conflicts?.blocking === 0, String(d?.conflicts?.blocking));
 check('dashboard 66 warnings', d?.conflicts?.warning === 66, String(d?.conflicts?.warning));
 
+const pods = await req('/pods', { token: mToken });
+check('five active pods in DB', pods.status === 200 && pods.json?.data?.filter((pod) => pod.active).length === 5);
+const restrictedUser = await req('/auth/users', { method: 'POST', token: mToken, body: {} });
+check('public demo manager cannot provision accounts', restrictedUser.status === 403);
+const restrictedDelete = await req('/assignments/000000000000000000000000', { method: 'DELETE', token: mToken });
+check('public demo manager cannot delete shared assignments', restrictedDelete.status === 403);
+
 const rosterList = await req('/rosters', { token: mToken });
 check('roster list 200', rosterList.status === 200, bodyErr(rosterList));
 const rosters = Array.isArray(rosterList.json?.data) ? rosterList.json.data : [];
@@ -245,6 +252,75 @@ check('malformed JSON rejected (400)', malformed.status === 400, `status=${malfo
 
 const huge = await req('/auth/login', { method: 'POST', rawBody: `{"email":"${'a'.repeat(1_100_000)}","password":"x"}` });
 check('oversized body rejected (413)', huge.status === 413, `status=${huge.status}`);
+
+// Use a previously unused month. The application retains its roster and audit history.
+const writeMonth = process.env.ROSTERNEX_SMOKE_MONTH;
+if (writeMonth) {
+  if (!/^20\d{2}-(0[1-9]|1[0-2])$/.test(writeMonth)) throw new Error('Use YYYY-MM for ROSTERNEX_SMOKE_MONTH');
+  const [year, month] = writeMonth.split('-').map(Number);
+  const listed = await req('/rosters', { token: mToken });
+  if (listed.status !== 200 || listed.json.data.some((row) => row.year === year && row.month === month)
+      || (year === 2026 && month === 12) || (year === 2027 && month === 2)) {
+    throw new Error('Select an unused month outside the demo scenarios');
+  }
+  // Check the exact month as the list endpoint is capped.
+  const monthPath = `/rosters/by-month?year=${year}&month=${month}`;
+  const before = await req(monthPath, { token: mToken });
+  if (before.status !== 200 || before.json.data.entries.length || before.json.data.versions.length
+      || before.json.data.roster.status !== 'draft') {
+    throw new Error('Smoke month already contains roster activity');
+  }
+  const write = (path, token, body, method = 'POST') => req(path, { token, body, method });
+  const generated = await write('/rosters/generate', mToken, { year, month });
+  const auditRoster = generated.json?.data?.roster?._id;
+  check('generate an isolated roster', generated.status === 201 && auditRoster);
+  const fresh = await req(monthPath, { token: mToken });
+  check('generated roster has full coverage', fresh.json?.data?.roster?.metrics?.coveragePct === 100
+    && fresh.json?.data?.blockingConflicts === 0);
+  const entry = fresh.json.data.entries.find((item) => team.has(item.employee) && item.status === 'working');
+  const entryPath = `/rosters/${auditRoster}/entries/${entry._id}`;
+  const scopePath = `/rosters/${auditRoster}`;
+  const edit = await write(entryPath, lToken, { notes: 'Production smoke test' }, 'PATCH');
+  check('pod lead can edit their own pod', edit.status === 200
+    && edit.json?.data?.entry?.notes === 'Production smoke test');
+  const lock = await write(entryPath, mToken, { locked: true }, 'PATCH');
+  check('manager can lock a roster entry', lock.status === 200 && lock.json?.data?.entry?.locked === true);
+  const lockedEdit = await write(entryPath, mToken, { shiftCode: entry.shiftCode }, 'PATCH');
+  check('locked assignment rejects changes', lockedEdit.status === 409);
+  const unlock = await write(entryPath, mToken, { locked: false, notes: entry.notes ?? '' }, 'PATCH');
+  check('manager can unlock a roster entry', unlock.status === 200 && unlock.json?.data?.entry?.locked === false);
+  const validation = await write(scopePath + '/validate', mToken);
+  check('manual edits preserve coverage', validation.status === 200 && validation.json?.data?.blocking === 0);
+  const status = (token, value) => write(scopePath + '/status', token, { status: value, note: 'Production smoke test' });
+  check('pod lead can submit roster for review', (await status(lToken, 'underReview')).status === 200);
+  check('pod lead cannot approve roster', (await status(lToken, 'approved')).status === 403);
+  check('manager can approve roster', (await status(mToken, 'approved')).status === 200);
+  check('manager can publish roster', (await status(mToken, 'published')).status === 200);
+  check('published roster rejects manual edits', (await write(entryPath, mToken, {}, 'PATCH')).status === 409);
+  check('pod lead cannot reopen a published roster', (await status(lToken, 'draft')).status === 403);
+  check('manager can reopen a published roster', (await status(mToken, 'draft')).status === 200);
+
+  const employeeEntry = fresh.json.data.entries.find((item) => item.employee === eUser.employeeId
+    && item.status === 'working' && item.allocations.length);
+  const leaveInput = {
+    employee: eUser.employeeId,
+    startDate: employeeEntry.date,
+    endDate: employeeEntry.date,
+    reason: 'Production smoke test on isolated roster',
+  };
+  const leave = await write('/leaves', eToken, leaveInput);
+  check('employee can request their own leave', leave.status === 201 && leave.json?.data?.status === 'pending');
+  const leavePath = `/leaves/${leave.json.data._id}/decision`;
+  check('employee cannot approve leave', (await write(leavePath, eToken, { status: 'approved' })).status === 403);
+  const decision = await write(leavePath, mToken, { status: 'approved' });
+  check('manager can approve leave', decision.status === 200 && decision.json?.data?.status === 'approved');
+  const changed = await req(monthPath, { token: mToken });
+  check('leave approval revalidates the affected roster', changed.status === 200
+    && changed.json?.data?.blockingConflicts > 0);
+  check('manager can send the affected roster for review', (await status(mToken, 'underReview')).status === 200);
+  check('blocking conflicts prevent approval', (await status(mToken, 'approved')).status === 409);
+  check('isolated roster returns to draft', (await status(mToken, 'draft')).status === 200);
+}
 
 console.log(`\nRESULT ${pass} passed, ${fail} failed`);
 if (fail) {

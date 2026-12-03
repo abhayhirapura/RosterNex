@@ -59,3 +59,13 @@ export function requireRoles(...roles: Role[]) {
 /** Pod lead may only access their own pod's data (checked further in services). */
 export const requireManager = requireRoles('operationsManager');
 export const requireManagerOrLead = requireRoles('operationsManager', 'podLead');
+
+export function requirePrivateManager(req: Request, res: Response, next: NextFunction): void {
+  requireManager(req, res, (error?: unknown) => {
+    if (error) return next(error);
+    if (req.user?.email.endsWith('@rosternex.demo')) {
+      return next(AppError.forbidden('This action is disabled for public demo accounts'));
+    }
+    next();
+  });
+}

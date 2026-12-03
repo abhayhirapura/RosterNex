@@ -1,3 +1,4 @@
+import { assertCanManageEmployee, rosterEntryScope } from '../services/accessService.js';
 import { Router } from 'express';
 import { z } from 'zod';
 import {
@@ -14,7 +15,7 @@ import {
 import { makeCrud } from '../services/crudFactory.js';
 import { validateBody } from '../middleware/validate.js';
 import { ok } from '../utils/response.js';
-import { authenticate, requireManager, requireManagerOrLead } from '../middleware/auth.js';
+import { authenticate, requireManager, requireManagerOrLead, requirePrivateManager } from '../middleware/auth.js';
 import { audit } from '../services/auditService.js';
 import type { Request, Response, NextFunction } from 'express';
 import { AppError } from '../utils/errors.js';
@@ -34,7 +35,7 @@ router.post('/pods', requireManager, validateBody(z.object({
   active: z.boolean().optional(),
 })), podCrud.create);
 router.put('/pods/:id', requireManager, podCrud.update);
-router.delete('/pods/:id', requireManager, podCrud.remove);
+router.delete('/pods/:id', requirePrivateManager, podCrud.remove);
 
 /* Processes */
 const procCrud = makeCrud(Process, { entity: 'process', searchFields: ['name', 'code'], populate: ['requiredSkills'] });
@@ -53,7 +54,7 @@ router.post('/processes', requireManager, validateBody(z.object({
   notes: z.string().optional(),
 })), procCrud.create);
 router.put('/processes/:id', requireManager, procCrud.update);
-router.delete('/processes/:id', requireManager, procCrud.remove);
+router.delete('/processes/:id', requirePrivateManager, procCrud.remove);
 
 /* Skills */
 router.get('/skills', async (_req, res, next) => {
@@ -89,7 +90,7 @@ router.post('/shifts', requireManager, validateBody(z.object({
   notes: z.string().optional(),
 })), shiftCrud.create);
 router.put('/shifts/:id', requireManager, shiftCrud.update);
-router.delete('/shifts/:id', requireManager, shiftCrud.remove);
+router.delete('/shifts/:id', requirePrivateManager, shiftCrud.remove);
 
 /* Public holidays */
 const holidayCrud = makeCrud(PublicHoliday, { entity: 'holiday', searchFields: ['name', 'date'], populate: ['brand'] });
@@ -102,14 +103,14 @@ router.post('/holidays', requireManager, validateBody(z.object({
   active: z.boolean().optional(),
 })), holidayCrud.create);
 router.put('/holidays/:id', requireManager, holidayCrud.update);
-router.delete('/holidays/:id', requireManager, holidayCrud.remove);
+router.delete('/holidays/:id', requirePrivateManager, holidayCrud.remove);
 
 /* Employee availability */
 router.get('/availability', async (req, res, next) => {
   try {
     const filter: Record<string, unknown> = {};
     if (req.query.employee) filter.employee = req.query.employee;
-    const items = await EmployeeAvailability.find(filter).populate('employee', 'empCode name').lean();
+    const items = await EmployeeAvailability.find({ $and: [filter, await rosterEntryScope(req.user)] }).populate('employee', 'empCode name').lean();
     ok(res, items, { total: items.length });
   } catch (e) { next(e); }
 });
@@ -127,6 +128,7 @@ router.put('/availability/:employeeId', requireManagerOrLead, validateBody(z.obj
   active: z.boolean().optional(),
 })), async (req, res, next) => {
   try {
+    await assertCanManageEmployee(req.user, req.params.employeeId);
     const doc = await EmployeeAvailability.findOneAndUpdate(
       { employee: req.params.employeeId },
       { $set: { ...req.body, employee: req.params.employeeId } },
@@ -166,7 +168,7 @@ router.put('/weekly-off-rules/:id', requireManager, async (req, res, next) => {
     ok(res, doc);
   } catch (e) { next(e); }
 });
-router.delete('/weekly-off-rules/:id', requireManager, async (req, res, next) => {
+router.delete('/weekly-off-rules/:id', requirePrivateManager, async (req, res, next) => {
   try {
     await WeeklyOffRule.findByIdAndDelete(req.params.id);
     ok(res, { id: req.params.id, deleted: true });
@@ -178,7 +180,7 @@ router.get('/preferences', async (req, res, next) => {
   try {
     const filter: Record<string, unknown> = {};
     if (req.query.employee) filter.employee = req.query.employee;
-    const items = await EmployeePreference.find(filter)
+    const items = await EmployeePreference.find({ $and: [filter, await rosterEntryScope(req.user)] })
       .populate('employee', 'empCode name')
       .populate('preferredBrands', 'code name')
       .populate('avoidBrands', 'code name')
@@ -196,7 +198,7 @@ router.put('/preferences/:employeeId', async (req: Request, res: Response, next:
       notes: z.string().optional(),
     }).parse(req.body);
     const isSelf = req.user?.employeeId === req.params.employeeId;
-    if (!isSelf && req.user?.role === 'employee') throw AppError.forbidden();
+    if (!isSelf) await assertCanManageEmployee(req.user, req.params.employeeId);
     const doc = await EmployeePreference.findOneAndUpdate(
       { employee: req.params.employeeId },
       { $set: { ...body, employee: req.params.employeeId } },

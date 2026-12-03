@@ -74,9 +74,6 @@ export function makeCrud(model: Model<any>, options: CrudOptions) {
 
   const remove = async (req: Request, res: Response, next: NextFunction) => {
     try {
-      if (req.user?.email?.endsWith('@rosternex.demo')) {
-        throw AppError.forbidden('Demo accounts cannot delete shared demo records');
-      }
       const before = await model.findById(req.params.id).lean();
       if (!before) throw AppError.notFound(`${options.entity} not found`);
       await model.findByIdAndDelete(req.params.id);
