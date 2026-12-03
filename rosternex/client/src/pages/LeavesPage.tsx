@@ -57,7 +57,7 @@ export function LeavesPage() {
   const [compForm, setCompForm] = useState({
     employeeId: user?.employeeId || '', date: '2026-12-15', reason: 'Weekend work comp-off',
   });
-  const [decision, setDecision] = useState<{ leave: Leave; action: 'approve' | 'reject' } | null>(null);
+  const [decision, setDecision] = useState<{ leave: Leave; action: 'approve' | 'reject' | 'cancel' } | null>(null);
   const [note, setNote] = useState('');
 
   const { data: leaves, isLoading: leavesLoading } = useQuery({
@@ -77,6 +77,8 @@ export function LeavesPage() {
     queryClient.invalidateQueries({ queryKey: ['leaves'] });
     queryClient.invalidateQueries({ queryKey: ['comp-offs'] });
     queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+    queryClient.invalidateQueries({ queryKey: ['roster'] });
+    queryClient.invalidateQueries({ queryKey: ['conflicts'] });
   };
 
   const createLeave = useMutation({
@@ -111,12 +113,12 @@ export function LeavesPage() {
 
   const decide = useMutation({
     mutationFn: () =>
-      api(`/leaves/${decision!.leave._id}/decision`, {
+      api(`/leaves/${decision!.leave._id}/${decision!.action === 'cancel' && !canDecide ? 'cancel' : 'decision'}`, {
         method: 'POST',
-        body: { status: decision!.action === 'approve' ? 'approved' : 'rejected', note },
+        body: { status: decision!.action === 'approve' ? 'approved' : decision!.action === 'reject' ? 'rejected' : 'cancelled', note },
       }),
     onSuccess: (_r, vars) => {
-      toast('success', `Leave ${decision!.action === 'approve' ? 'approved' : 'rejected'}`);
+      toast('success', `Leave ${decision!.action === 'approve' ? 'approved' : decision!.action === 'reject' ? 'rejected' : 'cancelled'}`);
       void vars;
       setDecision(null);
       setNote('');
@@ -202,14 +204,15 @@ export function LeavesPage() {
                       <TableCell className="max-w-[220px] truncate text-xs text-muted-foreground">{l.reason}</TableCell>
                       <TableCell><Badge variant={STATUS_VARIANT[l.status] || 'secondary'}>{l.status}</Badge></TableCell>
                       <TableCell className="text-right">
-                        {canDecide && l.status === 'pending' ? (
+                        {l.status === 'pending' && (canDecide || l.employee._id === user?.employeeId) ? (
                           <div className="flex justify-end gap-1">
-                            <Button size="sm" variant="success" onClick={() => setDecision({ leave: l, action: 'approve' })}>
+                            {canDecide && <><Button size="sm" variant="success" disabled={user?.role === 'podLead' && l.employee._id === user.employeeId} onClick={() => setDecision({ leave: l, action: 'approve' })}>
                               <Check className="h-3.5 w-3.5" /> Approve
                             </Button>
                             <Button size="sm" variant="destructive" onClick={() => setDecision({ leave: l, action: 'reject' })}>
                               <X className="h-3.5 w-3.5" /> Reject
-                            </Button>
+                            </Button></>}
+                            <Button size="sm" variant="outline" onClick={() => setDecision({ leave: l, action: 'cancel' })}>Cancel request</Button>
                           </div>
                         ) : (
                           <span className="text-[11px] text-muted-foreground">{l.decisionNote || '—'}</span>
@@ -344,7 +347,7 @@ export function LeavesPage() {
       <Dialog
         open={!!decision}
         onClose={() => setDecision(null)}
-        title={`${decision?.action === 'approve' ? 'Approve' : 'Reject'} leave`}
+        title={`${decision?.action === 'approve' ? 'Approve' : decision?.action === 'reject' ? 'Reject' : 'Cancel'} leave`}
         description={decision ? `${decision.leave.employee.name} · ${decision.leave.startDate} → ${decision.leave.endDate}` : ''}
       >
         <Field label="Decision note" htmlFor="d-note">

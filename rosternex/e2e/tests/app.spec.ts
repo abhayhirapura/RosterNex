@@ -122,16 +122,18 @@ test.describe('leave workflow', () => {
     await expect(page.getByRole('heading', { name: 'Leave & time-off' })).toBeVisible();
     await expect(page.getByRole('columnheader', { name: 'Employee' })).toBeVisible();
 
-    // if a pending request exists, approve it
-    const approveBtn = page.getByRole('button', { name: 'Approve' }).first();
-    if (await approveBtn.isVisible().catch(() => false)) {
-      await approveBtn.click();
-      await expect(page.getByRole('dialog')).toBeVisible();
-      await page.getByRole('button', { name: 'Confirm' }).click();
-      await expect(page.getByText(/approved/i).first()).toBeVisible({ timeout: 15_000 });
-    } else {
-      await expect(page.getByText(/No leave requests|approved/).first()).toBeVisible();
-    }
+    await page.getByRole('button', { name: 'New request' }).click();
+    const dialog = page.getByRole('dialog');
+    await dialog.getByLabel('Employee').selectOption({ index: 1 });
+    await dialog.getByLabel('Start date').fill('2028-11-10');
+    await dialog.getByLabel('End date').fill('2028-11-10');
+    await dialog.getByLabel('Reason').fill('Approval regression');
+    await dialog.getByRole('button', { name: 'Submit', exact: true }).click();
+    const row = page.getByRole('row').filter({ hasText: 'Approval regression' });
+    await expect(row.getByText('pending', { exact: true })).toBeVisible();
+    await row.getByRole('button', { name: 'Approve' }).click();
+    await dialog.getByRole('button', { name: 'Confirm' }).click();
+    await expect(row.getByText('approved', { exact: true })).toBeVisible();
   });
 
   test('comp-off tab renders requests', async ({ page }) => {

@@ -29,6 +29,7 @@ export function AssignmentsPage() {
   const { toast } = useToast();
   const queryClient = useQueryClient();
   const isManager = user?.role === 'operationsManager';
+  const canDelete = isManager && !user?.email.endsWith('@rosternex.demo');
   const [creating, setCreating] = useState(false);
   const [deleting, setDeleting] = useState<Assignment | null>(null);
   const [typeFilter, setTypeFilter] = useState('');
@@ -39,7 +40,7 @@ export function AssignmentsPage() {
     queryFn: () => api<Assignment[]>('/assignments?limit=500'),
   });
   const { data: employees = [] } = useQuery({
-    queryKey: ['employees', 'all'],
+    queryKey: ['employees', 'active'],
     queryFn: () => api<EmployeeLite[]>('/employees?limit=200&status=active'),
   });
   const { data: brands = [] } = useQuery({
@@ -58,9 +59,9 @@ export function AssignmentsPage() {
       api('/assignments', {
         method: 'POST',
         body: {
-          employeeId: form.employeeId,
-          brandId: form.brandId || undefined,
-          processId: form.processId || undefined,
+          employee: form.employeeId,
+          brand: form.brandId,
+          process: form.processId || null,
           type: form.type,
           startDate: form.startDate,
         },
@@ -93,7 +94,7 @@ export function AssignmentsPage() {
           </p>
         </div>
         <div className="flex items-center gap-2">
-          <Select className="h-9 w-40" value={typeFilter} onChange={(e) => setTypeFilter(e.target.value)}>
+          <Select className="h-9 w-40" aria-label="Assignment type" value={typeFilter} onChange={(e) => setTypeFilter(e.target.value)}>
             <option value="">All types</option>
             <option value="primary">Primary only</option>
             <option value="backup">Backup only</option>
@@ -123,7 +124,7 @@ export function AssignmentsPage() {
                   <TableHead>Start</TableHead>
                   <TableHead>End</TableHead>
                   <TableHead>Status</TableHead>
-                  {isManager && <TableHead className="text-right" />}
+                  {canDelete && <TableHead className="text-right" />}
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -146,7 +147,7 @@ export function AssignmentsPage() {
                     <TableCell>
                       <Badge variant={a.active ? 'success' : 'secondary'}>{a.active ? 'active' : 'inactive'}</Badge>
                     </TableCell>
-                    {isManager && (
+                    {canDelete && (
                       <TableCell className="text-right">
                         <Button variant="ghost" size="sm" onClick={() => setDeleting(a)} aria-label="Delete assignment">
                           <Trash2 className="h-3.5 w-3.5 text-destructive" />
@@ -169,9 +170,9 @@ export function AssignmentsPage() {
               {employees.map((e) => <option key={e._id} value={e._id}>{e.name} ({e.empCode})</option>)}
             </Select>
           </Field>
-          <Field label="Brand" htmlFor="a-brand" hint="Leave empty for all brands">
+          <Field label="Brand" htmlFor="a-brand">
             <Select id="a-brand" value={form.brandId} onChange={(e) => setForm({ ...form, brandId: e.target.value })}>
-              <option value="">All brands</option>
+              <option value="">Select a brand</option>
               {brands.map((b) => <option key={b._id} value={b._id}>{b.code} · {b.name}</option>)}
             </Select>
           </Field>
@@ -199,7 +200,7 @@ export function AssignmentsPage() {
         </div>
         <div className="mt-5 flex justify-end gap-2">
           <Button variant="outline" size="sm" onClick={() => setCreating(false)}>Cancel</Button>
-          <Button size="sm" disabled={create.isPending || !form.employeeId} onClick={() => create.mutate()}>
+          <Button size="sm" disabled={create.isPending || !form.employeeId || !form.brandId || !form.startDate} onClick={() => create.mutate()}>
             {create.isPending ? 'Creating…' : 'Create'}
           </Button>
         </div>

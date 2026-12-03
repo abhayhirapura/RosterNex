@@ -4,6 +4,7 @@ import { useAuth } from './lib/auth';
 import { AppShell } from './components/layout/AppShell';
 import { LoginPage } from './pages/LoginPage';
 import { DashboardPage } from './pages/DashboardPage';
+import { EmployeeDashboardPage } from './pages/EmployeeDashboardPage';
 import { EmployeesPage } from './pages/EmployeesPage';
 import { BrandsPage } from './pages/BrandsPage';
 import { ProcessesPage } from './pages/ProcessesPage';
@@ -31,7 +32,7 @@ function RequireAuth({ children }: { children: ReactNode }) {
 }
 
 const ROLE_ROUTES: Record<string, string[]> = {
-  employee: ['/my-roster', '/leaves', '/notifications'],
+  employee: ['/employee-dashboard', '/my-roster', '/leaves', '/notifications'],
   podLead: [
     '/', '/roster', '/conflicts', '/leaves', '/assignments', '/employees', '/brands',
     '/processes', '/pods', '/notifications', '/my-roster',
@@ -65,6 +66,7 @@ export default function App() {
               <AppShell>
                 <Routes>
                   <Route path="/" element={<DashboardPage />} />
+                  <Route path="/employee-dashboard" element={<EmployeeDashboardPage />} />
                   <Route path="/employees" element={<EmployeesPage />} />
                   <Route path="/brands" element={<BrandsPage />} />
                   <Route path="/processes" element={<ProcessesPage />} />

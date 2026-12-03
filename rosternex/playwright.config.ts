@@ -20,7 +20,7 @@ export default defineConfig({
       use: { ...devices['Desktop Chrome'] },
     },
   ],
-  webServer: [
+  webServer: process.env.E2E_EXTERNAL_SERVERS ? undefined : [
     {
       command: 'npm run dev -w server',
       url: 'http://localhost:4000/api/health',

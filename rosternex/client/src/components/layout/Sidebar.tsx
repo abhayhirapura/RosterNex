@@ -53,6 +53,13 @@ export function Sidebar() {
   const isManager = user?.role === 'operationsManager';
   const isLeadOrManager = isManager || user?.role === 'podLead';
 
+  const period = new URLSearchParams();
+  const current = new URLSearchParams(location.search);
+  for (const key of ['y', 'm']) {
+    const value = current.get(key);
+    if (value) period.set(key, value);
+  }
+
   return (
     <aside className="flex h-screen w-60 shrink-0 flex-col border-r border-border bg-card">
       <div className="flex h-14 items-center gap-2 border-b border-border px-4">
@@ -66,7 +73,8 @@ export function Sidebar() {
       </div>
 
       <nav className="flex-1 space-y-1 overflow-y-auto px-2.5 py-3">
-        <Item to="/" icon={LayoutDashboard} label="Dashboard" />
+        {isLeadOrManager && <Item to="/" icon={LayoutDashboard} label="Dashboard" />}
+        {user?.role === 'employee' && <Item to="/employee-dashboard" icon={LayoutDashboard} label="Dashboard" />}
         {isLeadOrManager && (
           <>
             <button
@@ -82,7 +90,7 @@ export function Sidebar() {
                 {rosterLinks.map((l) => (
                   <NavLink
                     key={l.to}
-                    to={l.to}
+                    to={period.size ? `${l.to}?${period}` : l.to}
                     className={({ isActive }) =>
                       cn(
                         'block rounded px-2.5 py-1.5 text-[13px] font-medium',
@@ -95,7 +103,7 @@ export function Sidebar() {
                 ))}
               </div>
             )}
-            <Item to="/conflicts" icon={AlertTriangle} label="Conflict Center" />
+            <Item to={period.size ? `/conflicts?${period}` : '/conflicts'} icon={AlertTriangle} label="Conflict Center" />
             <Item to="/leaves" icon={CalendarOff} label="Leave & Time-off" />
             <Item to="/assignments" icon={GitBranch} label="Resource Allocation" />
           </>
@@ -115,10 +123,7 @@ export function Sidebar() {
           </>
         )}
         {isManager && <Item to="/settings" icon={Settings} label="Settings" />}
-        {isManager && <Item to="/notifications" icon={Bell} label="Notifications" />}
-        {!isManager && user?.role !== 'employee' && (
-          <Item to="/notifications" icon={Bell} label="Notifications" />
-        )}
+        <Item to="/notifications" icon={Bell} label="Notifications" />
         {isManager && <Item to="/audit" icon={ClipboardList} label="Audit Log" />}
       </nav>
 

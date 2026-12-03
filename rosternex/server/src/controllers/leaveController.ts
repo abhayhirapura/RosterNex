@@ -1,6 +1,6 @@
 import type { Request, Response, NextFunction } from 'express';
 import { z } from 'zod';
-import { CompOff, Employee, LeaveRequest, Notification } from '../models/index.js';
+import { CompOff, Employee, LeaveRequest, Notification, User } from '../models/index.js';
 import { AppError } from '../utils/errors.js';
 import { ok } from '../utils/response.js';
 import { audit } from '../services/auditService.js';
@@ -107,13 +107,14 @@ export async function decideLeave(req: Request, res: Response, next: NextFunctio
     await leave.save();
 
     if (body.status === 'approved') {
-      await Notification.create({
-        user: leave.employee,
+      const accounts = await User.find({ employee: leave.employee, active: true }).select('_id').lean();
+      await Notification.insertMany(accounts.map((account) => ({
+        user: account._id,
         title: 'Leave approved',
         body: `Your leave from ${leave.startDate} to ${leave.endDate} was approved.`,
         type: 'leave',
-        link: '/leave',
-      }).catch(() => undefined);
+        link: '/leaves',
+      })));
       await revalidateRostersForRange(
         leave.startDate,
         leave.endDate,
@@ -125,6 +126,19 @@ export async function decideLeave(req: Request, res: Response, next: NextFunctio
   } catch (e) {
     next(e);
   }
+}
+
+export async function cancelOwnLeave(req: Request, res: Response, next: NextFunction) {
+  try {
+    const leave = await LeaveRequest.findOneAndUpdate(
+      { _id: req.params.id, employee: req.user?.employeeId ?? null, status: 'pending' },
+      { $set: { status: 'cancelled', decidedBy: oid(req.user?.id), decidedAt: new Date() } },
+      { new: true },
+    );
+    if (!leave) throw AppError.notFound('Pending leave request not found');
+    await audit(req.user, 'leave.cancelled', 'LeaveRequest', String(leave._id), { status: 'pending' }, leave.toObject());
+    ok(res, leave);
+  } catch (error) { next(error); }
 }
 
 const compSchema = z.object({

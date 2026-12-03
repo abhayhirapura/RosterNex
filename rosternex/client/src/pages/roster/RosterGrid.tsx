@@ -7,7 +7,7 @@ interface RosterGridProps {
   days: string[];
   year: number;
   month: number;
-  entries: Map<string, RosterEntry>;
+  entries: Map<string, RosterEntry[]>;
   brandById: Map<string, BrandLite>;
   processById: Map<string, ProcessLite>;
   podById: Map<string, PodLite>;
@@ -34,7 +34,8 @@ export function RosterGrid({
   });
 
   const renderCell = (emp: EmployeeLite, date: string): ReactNode => {
-    const entry = entries.get(`${emp._id}|${date}`);
+    const dayEntries = entries.get(`${emp._id}|${date}`) ?? [];
+    const entry = dayEntries[0];
     const dayConflicts = conflictByCell.get(`${date}|${emp._id}`) || [];
     const blocking = dayConflicts.filter((c) => c.severity === 'blocking');
     const warnings = dayConflicts.filter((c) => c.severity === 'warning');
@@ -49,40 +50,40 @@ export function RosterGrid({
     const hasBlocking = blocking.length > 0 || brandConflicts.length > 0;
     const hasWarning = warnings.length > 0 && !hasBlocking;
 
-    let statusNode: ReactNode = <span className="text-[10px] text-muted-foreground/60">—</span>;
-    if (entry && entry.status === 'working') {
-      let allocs = entry.allocations;
-      if (view === 'brand' && brandFilter) allocs = allocs.filter((a) => a.brand === brandFilter);
-      if (view === 'process' && processFilter) allocs = allocs.filter((a) => a.process === processFilter);
-      if (allocs.length === 0 && (view === 'brand' || view === 'process')) {
-        statusNode = <span className="text-[10px] text-muted-foreground/60">·</span>;
-      } else {
-        statusNode = (
-          <div className="flex flex-col gap-0.5">
-            <span className="text-[10px] font-semibold leading-none text-emerald-700">{entry.shiftCode}</span>
-            {allocs.slice(0, 3).map((a, i) => {
-              const b = brandById.get(a.brand);
-              const p = a.process ? processById.get(a.process) : null;
-              return (
-                <span
-                  key={i}
-                  className="truncate text-[9px] leading-tight text-foreground/80"
-                  title={`${b?.name ?? '?'}${p ? ` · ${p.name}` : ''}${a.asBackup ? ' (backup)' : ''} · ${a.workloadUnits}u`}
-                >
-                  {b?.code ?? '?'}
-                  {p ? `·${p.code}` : ''}
-                  {a.asBackup ? '*' : ''}
-                  {a.workloadUnits !== 1 ? ` ${a.workloadUnits}` : ''}
-                </span>
-              );
-            })}
-            {allocs.length > 3 && <span className="text-[9px] text-muted-foreground">+{allocs.length - 3}</span>}
-          </div>
-        );
+    const renderEntry = (entry: RosterEntry): ReactNode => {
+      if (entry.status !== 'working') {
+        return <span className="text-[10px] font-medium">{STATUS_LABELS[entry.status]}</span>;
       }
-    } else if (entry) {
-      statusNode = <span className="text-[10px] font-medium">{STATUS_LABELS[entry.status] ?? entry.status}</span>;
-    }
+      const allocations = entry.allocations.filter((allocation) =>
+        (view !== 'brand' || !brandFilter || allocation.brand === brandFilter) &&
+        (view !== 'process' || !processFilter || allocation.process === processFilter));
+      if (!allocations.length && (view === 'brand' || view === 'process')) {
+        return <span className="text-[10px] text-muted-foreground/60">·</span>;
+      }
+      return (
+        <div className="flex flex-col gap-0.5">
+          <span className="text-[10px] font-semibold leading-none text-emerald-700">{entry.shiftCode}</span>
+          {allocations.slice(0, 3).map((a, i) => {
+            const b = brandById.get(a.brand);
+            const p = a.process ? processById.get(a.process) : null;
+            return (
+              <span
+                key={i}
+                className="truncate text-[9px] leading-tight text-foreground/80"
+                title={`${b?.name ?? '?'}${p ? ` · ${p.name}` : ''}${a.asBackup ? ' (backup)' : ''} · ${a.workloadUnits}u`}
+              >
+                {b?.code ?? '?'}
+                {p ? `·${p.code}` : ''}
+                {a.asBackup ? '*' : ''}
+                {a.workloadUnits !== 1 ? ` ${a.workloadUnits}` : ''}
+              </span>
+            );
+          })}
+          {allocations.length > 3 && <span className="text-[9px] text-muted-foreground">+{allocations.length - 3}</span>}
+        </div>
+      );
+
+    };
 
     return (
       <td
@@ -103,10 +104,10 @@ export function RosterGrid({
             ? `${emp.name} · ${date}${entry ? ` · ${STATUS_LABELS[entry.status]}` : ' · no entry'}${hasBlocking ? ' · blocking conflict' : hasWarning ? ' · warning' : ''}${entry?.locked ? ' · locked' : ''}${entry ? ' — click to edit' : ''}`
             : undefined
         }
-        onClick={() => entry && onEdit?.(entry, emp)}
-        tabIndex={entry && onEdit ? 0 : -1}
+        onClick={() => dayEntries.length === 1 && entry && onEdit?.(entry, emp)}
+        tabIndex={dayEntries.length === 1 && onEdit ? 0 : -1}
         onKeyDown={(e) => {
-          if (entry && onEdit && (e.key === 'Enter' || e.key === ' ')) {
+          if (dayEntries.length === 1 && entry && onEdit && (e.key === 'Enter' || e.key === ' ')) {
             e.preventDefault();
             onEdit(entry, emp);
           }
@@ -115,7 +116,12 @@ export function RosterGrid({
         <div className="flex flex-col items-center gap-0.5">
           {holiday && <span className="text-[8px] font-semibold uppercase text-sky-700">HOL</span>}
           {entry?.locked && <span className="text-[8px] leading-none text-slate-500" title="Locked">L</span>}
-          {statusNode}
+          {dayEntries.length ? dayEntries.map((item) => onEdit && dayEntries.length > 1 ? (
+            <button type="button" className="rounded px-1 hover:bg-primary/10" key={item._id}
+              aria-label={`Edit ${emp.name} ${date} ${item.shiftCode}`} onClick={() => onEdit(item, emp)}>
+              {renderEntry(item)}
+            </button>
+          ) : <div key={item._id}>{renderEntry(item)}</div>) : <span>—</span>}
           {hasBlocking && <span className="text-[9px] font-bold text-destructive">!</span>}
           {!hasBlocking && hasWarning && <span className="text-[9px] font-bold text-warning">△</span>}
         </div>
@@ -127,14 +133,11 @@ export function RosterGrid({
     return days.map((date) => {
       let working = 0;
       for (const emp of rows) {
-        const en = entries.get(`${emp._id}|${date}`);
-        if (!en || en.status !== 'working') continue;
-        let allocs = en.allocations;
-        if (view === 'brand' && brandFilter) allocs = allocs.filter((a) => a.brand === brandFilter);
-        if (view === 'process' && processFilter) allocs = allocs.filter((a) => a.process === processFilter);
-        if (allocs.length > 0) working++;
+        if (entries.get(`${emp._id}|${date}`)?.some((entry) => entry.status === 'working' &&
+          entry.allocations.some((allocation) =>
+            (view !== 'brand' || !brandFilter || allocation.brand === brandFilter) &&
+            (view !== 'process' || !processFilter || allocation.process === processFilter)))) working++;
       }
-      const blockingCount = (conflictByCell.get(`${date}|`) || []).length;
       const dayBlocking = [...conflictByCell.entries()]
         .filter(([k]) => k.startsWith(`${date}|`) && !k.includes('brand:'))
         .flatMap(([, v]) => v)
@@ -143,7 +146,6 @@ export function RosterGrid({
             c.severity === 'blocking' &&
             (view !== 'brand' || !brandFilter || c.brand?._id === brandFilter)
         ).length;
-      void blockingCount;
       return { date, working, blocking: dayBlocking };
     });
   }, [days, rows, entries, view, brandFilter, processFilter, conflictByCell]);

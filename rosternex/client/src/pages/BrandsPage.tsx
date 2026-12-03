@@ -20,6 +20,7 @@ interface ConfigRow {
   defaultMinStaffing: number;
   calendarType: string;
   defaultShift?: string;
+  active: boolean;
 }
 
 export function BrandsPage() {
@@ -29,6 +30,7 @@ export function BrandsPage() {
   const isManager = user?.role === 'operationsManager';
   const [editing, setEditing] = useState<BrandLite | 'new' | null>(null);
   const [form, setForm] = useState({ name: '', code: '', client: '', calendarType: 'A', podId: '', status: 'active' });
+  const [config, setConfig] = useState({ id: '', process: '', minimum: '1', calendar: '', active: true });
   const [detail, setDetail] = useState<BrandLite | null>(null);
 
   const { data: brands, isLoading } = useQuery({
@@ -39,6 +41,10 @@ export function BrandsPage() {
     queryKey: ['pods'],
     queryFn: () => api<PodLite[]>('/pods'),
   });
+  const { data: processes = [] } = useQuery({
+    queryKey: ['processes'],
+    queryFn: () => api<ProcessLite[]>('/processes'),
+  });
   const { data: configs = [] } = useQuery({
     queryKey: ['brand-processes'],
     queryFn: () => api<ConfigRow[]>('/brand-processes'),
@@ -46,7 +52,8 @@ export function BrandsPage() {
 
   const save = useMutation({
     mutationFn: () => {
-      const body = { ...form, podId: form.podId || undefined };
+      const { podId, ...fields } = form;
+      const body = { ...fields, pod: podId || null };
       if (editing === 'new') return api('/brands', { method: 'POST', body });
       return api(`/brands/${(editing as BrandLite)._id}`, { method: 'PUT', body });
     },
@@ -54,8 +61,25 @@ export function BrandsPage() {
       toast('success', editing === 'new' ? 'Brand created' : 'Brand updated');
       setEditing(null);
       queryClient.invalidateQueries({ queryKey: ['brands'] });
+      queryClient.invalidateQueries({ queryKey: ['dashboard'] });
     },
     onError: (e: Error) => toast('error', 'Save failed', e.message),
+  });
+
+  const saveConfig = useMutation({
+    mutationFn: () => api(config.id ? `/brand-processes/${config.id}` : '/brand-processes', {
+      method: config.id ? 'PUT' : 'POST',
+      body: { brand: detail?._id, process: config.process, defaultMinStaffing: Number(config.minimum),
+        calendarType: config.calendar, active: config.active },
+    }),
+    onSuccess: () => {
+      setConfig({ id: '', process: '', minimum: '1', calendar: '', active: true });
+      for (const key of ['brand-processes', 'roster', 'dashboard', 'conflicts']) {
+        void queryClient.invalidateQueries({ queryKey: [key] });
+      }
+      toast('success', 'Coverage rule saved');
+    },
+    onError: (error: Error) => toast('error', 'Coverage rule failed', error.message),
   });
 
   const detailConfigs = detail ? configs.filter((c) => c.brand._id === detail._id) : [];
@@ -126,7 +150,7 @@ export function BrandsPage() {
       </Card>
 
       {/* Brand detail drawer */}
-      <Dialog open={!!detail} onClose={() => setDetail(null)} title={detail?.name || ''} description={`${detail?.code} · ${detail?.client || ''} · calendar ${detail?.calendarType}`} wide>
+      <Dialog open={!!detail} onClose={() => { setDetail(null); setConfig({ id: '', process: '', minimum: '1', calendar: '', active: true }); }} title={detail?.name || ''} description={`${detail?.code} · ${detail?.client || ''} · calendar ${detail?.calendarType}`} wide>
         <div className="space-y-4">
           <div className="grid grid-cols-2 gap-3 text-xs sm:grid-cols-4">
             <div className="rounded-md border border-border p-2.5">
@@ -156,6 +180,7 @@ export function BrandsPage() {
                   <TableHead>Min staffing</TableHead>
                   <TableHead>Calendar override</TableHead>
                   <TableHead>Active</TableHead>
+                  {isManager && <TableHead>Actions</TableHead>}
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -163,9 +188,13 @@ export function BrandsPage() {
                   <TableRow key={c._id}>
                     <TableCell className="font-medium">{c.process.name} <span className="text-muted-foreground">({c.process.code})</span></TableCell>
                     <TableCell className="text-xs">{c.process.defaultShift || 'GEN'}</TableCell>
-                    <TableCell className="text-xs">{c.defaultMinStaffing || c.process.defaultMinStaffing || 1}</TableCell>
+                    <TableCell className="text-xs">{c.defaultMinStaffing ?? c.process.defaultMinStaffing ?? 1}</TableCell>
                     <TableCell className="text-xs">{c.calendarType || '—'}</TableCell>
-                    <TableCell><Badge variant={c.defaultMinStaffing >= 0 ? 'success' : 'secondary'}>yes</Badge></TableCell>
+                    <TableCell><Badge variant={c.active ? 'success' : 'secondary'}>{c.active ? 'yes' : 'no'}</Badge></TableCell>
+                    {isManager && <TableCell><Button size="sm" variant="outline" onClick={() => setConfig({
+                      id: c._id, process: c.process._id, minimum: String(c.defaultMinStaffing ?? 1),
+                      calendar: c.calendarType || '', active: c.active,
+                    })}>Edit rule</Button></TableCell>}
                   </TableRow>
                 ))}
                 {detailConfigs.length === 0 && (
@@ -174,6 +203,23 @@ export function BrandsPage() {
               </TableBody>
             </Table>
           </div>
+          {isManager && <div className="grid gap-2 rounded border p-3 sm:grid-cols-2">
+            <Field label="Rule process" htmlFor="rule-process"><Select id="rule-process" value={config.process} disabled={!!config.id}
+              onChange={(event) => setConfig({ ...config, process: event.target.value })}>
+              <option value="">Select a process</option>
+              {processes.map((process) => <option key={process._id} value={process._id}>{process.name}</option>)}
+            </Select></Field>
+            <Field label="Rule minimum staffing" htmlFor="rule-minimum"><Input id="rule-minimum" type="number" min="0" max="20"
+              value={config.minimum} onChange={(event) => setConfig({ ...config, minimum: event.target.value })} /></Field>
+            <Field label="Calendar override" htmlFor="rule-calendar"><Select id="rule-calendar" value={config.calendar}
+              onChange={(event) => setConfig({ ...config, calendar: event.target.value })}>
+              <option value="">Use brand calendar</option>
+              {['A', 'B', 'C'].map((calendar) => <option key={calendar}>{calendar}</option>)}
+            </Select></Field>
+            <label className="self-end text-sm"><input type="checkbox" checked={config.active}
+              onChange={(event) => setConfig({ ...config, active: event.target.checked })} /> Active rule</label>
+            <Button disabled={!config.process || saveConfig.isPending} onClick={() => saveConfig.mutate()}>Save coverage rule</Button>
+          </div>}
         </div>
       </Dialog>
 

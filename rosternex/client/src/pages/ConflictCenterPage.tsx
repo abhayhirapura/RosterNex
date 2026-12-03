@@ -10,6 +10,7 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '../co
 import { Field, Select, Input } from '../components/ui/Form';
 import { Dialog } from '../components/ui/Dialog';
 import { EmptyState, TableSkeleton } from '../components/ui/Skeleton';
+import { useSearchParams } from 'react-router-dom';
 import type { Conflict } from '../lib/types';
 import { cn, fmtDate } from '../lib/utils';
 
@@ -26,9 +27,15 @@ export function ConflictCenterPage() {
   const queryClient = useQueryClient();
   const canEdit = user?.role === 'operationsManager' || user?.role === 'podLead';
 
+  const [params, setParams] = useSearchParams();
   const now = new Date();
-  const [year, setYear] = useState(now.getFullYear());
-  const [month, setMonth] = useState(now.getMonth() + 1);
+  const year = Number(params.get('y')) || now.getFullYear();
+  const month = Number(params.get('m')) || now.getMonth() + 1;
+  const setPeriod = (key: string, value: string) => {
+    const next = new URLSearchParams(params);
+    next.set(key, value);
+    setParams(next);
+  };
   const [severity, setSeverity] = useState('');
   const [type, setType] = useState('');
   const [brandFilter, setBrandFilter] = useState('');
@@ -38,15 +45,15 @@ export function ConflictCenterPage() {
   const [applying, setApplying] = useState<{ conflict: Conflict; employeeId: string; name: string } | null>(null);
   const [recommendFor, setRecommendFor] = useState<Conflict | null>(null);
 
-  const { data: rosterResp, isLoading: rosterLoading } = useQuery({
+  const { data: rosterResp, isLoading: rosterLoading, error: rosterError } = useQuery({
     queryKey: ['roster', year, month],
-    queryFn: () => apiWithMeta<never>(`/rosters/by-month?year=${year}&month=${month}`).catch(() => null),
+    queryFn: () => api<{ roster: RosterLite }>(`/rosters/by-month?year=${year}&month=${month}`),
     retry: false,
   });
 
-  const roster = (rosterResp as unknown as { data?: { roster?: RosterLite } } | null)?.data?.roster;
+  const roster = rosterResp?.roster;
 
-  const { data: conflicts, isLoading } = useQuery({
+  const { data: conflicts, isLoading, error: conflictsError } = useQuery({
     queryKey: ['conflicts', roster?._id],
     enabled: !!roster,
     queryFn: () =>
@@ -187,23 +194,25 @@ export function ConflictCenterPage() {
           </p>
         </div>
         <div className="flex items-center gap-2">
-          <Select className="h-9 w-32" value={month} onChange={(e) => setMonth(Number(e.target.value))}>
+          <Select className="h-9 w-32" aria-label="Month" value={month} onChange={(e) => setPeriod('m', e.target.value)}>
             {Array.from({ length: 12 }, (_, i) => (
               <option key={i + 1} value={i + 1}>
                 {new Date(2026, i, 1).toLocaleDateString('en-GB', { month: 'long' })}
               </option>
             ))}
           </Select>
-          <Select className="h-9 w-24" value={year} onChange={(e) => setYear(Number(e.target.value))}>
-            {[2026, 2027].map((y) => <option key={y}>{y}</option>)}
+          <Select className="h-9 w-24" aria-label="Year" value={year} onChange={(e) => setPeriod('y', e.target.value)}>
+            {Array.from(new Set([2026, 2027, 2028, now.getFullYear(), year])).sort().map((y) => <option key={y}>{y}</option>)}
           </Select>
           {canEdit && roster && (
-            <Button size="sm" variant="outline" disabled={revalidate.isPending} onClick={() => revalidate.mutate()}>
+            <Button size="sm" variant="outline" disabled={revalidate.isPending || roster.status === 'published'} onClick={() => revalidate.mutate()}>
               <RefreshCw className={cn('h-3.5 w-3.5', revalidate.isPending && 'animate-spin')} /> Revalidate
             </Button>
           )}
         </div>
       </div>
+
+      {(rosterError || conflictsError) && <p role="alert">{(rosterError || conflictsError)?.message}</p>}
 
       {/* Summary cards */}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">

@@ -1,10 +1,9 @@
 import { useState } from 'react';
-import { useMutation } from '@tanstack/react-query';
+import { useMutation, useQuery } from '@tanstack/react-query';
 import { api } from '../../lib/api';
 import { useToast } from '../../components/ui/Toast';
 import { Button } from '../../components/ui/Button';
-import { Badge } from '../../components/ui/Badge';
-import { Field, Select, Textarea } from '../../components/ui/Form';
+import { Field, Input, Select, Textarea } from '../../components/ui/Form';
 import { Dialog } from '../../components/ui/Dialog';
 import type { BrandLite, EmployeeLite, ProcessLite, RosterEntry } from '../../lib/types';
 import { STATUS_LABELS, fmtDate } from '../../lib/utils';
@@ -34,13 +33,23 @@ export function EntryDialog({
   const [status, setStatus] = useState(entry.status);
   const [shiftCode, setShiftCode] = useState(entry.shiftCode || 'GEN');
   const [locked, setLocked] = useState(entry.locked);
+  const [allocations, setAllocations] = useState(entry.allocations);
+  const { data: shifts = [] } = useQuery({ queryKey: ['shifts'], queryFn: () => api<{ code: string; name: string }[]>('/shifts') });
   const [notes, setNotes] = useState(entry.notes || '');
 
   const save = useMutation({
     mutationFn: () =>
       api(`/rosters/${rosterId}/entries/${entry._id}`, {
         method: 'PATCH',
-        body: { status, shiftCode, locked, notes },
+        body: entry.locked ? { locked, notes } : {
+          status,
+          shiftCode: status === 'working' ? shiftCode : null,
+          locked,
+          notes,
+          allocations: status === 'working' ? allocations.map((a) => ({
+            brandId: a.brand, processId: a.process, workloadUnits: a.workloadUnits, asBackup: a.asBackup,
+          })) : [],
+        },
       }),
     onSuccess: () => {
       toast('success', 'Entry updated', `${employee.name} · ${fmtDate(entry.date)}`);
@@ -49,16 +58,10 @@ export function EntryDialog({
     onError: (e: Error) => toast('error', 'Update failed', e.message),
   });
 
-  const allocRows = entry.allocations.map((a) => {
-    const b = brands.find((x) => x._id === a.brand);
-    const p = processes.find((x) => x._id === a.process);
-    return {
-      brand: b ? `${b.code} · ${b.name}` : a.brand,
-      process: p ? p.code : '—',
-      units: a.workloadUnits,
-      backup: a.asBackup,
-    };
-  });
+  const editAllocation = (index: number, patch: Partial<RosterEntry['allocations'][number]>) => {
+    setAllocations((current) => current.map((allocation, i) => i === index ? { ...allocation, ...patch } : allocation));
+  };
+  const allocationDisabled = readOnly || entry.locked || status !== 'working';
 
   return (
     <Dialog
@@ -71,21 +74,21 @@ export function EntryDialog({
       <div className="space-y-4">
         {readOnly && (
           <div className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-xs text-warning-foreground">
-            This roster is published — entries are read-only. Reopen it to make changes.
+            This entry is read-only.
           </div>
         )}
 
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
           <Field label="Status" htmlFor="st">
-            <Select id="st" value={status} disabled={readOnly} onChange={(e) => setStatus(e.target.value as typeof status)}>
+            <Select id="st" value={status} disabled={readOnly || entry.locked} onChange={(e) => setStatus(e.target.value as typeof status)}>
               {STATUSES.map((s) => (
                 <option key={s} value={s}>{STATUS_LABELS[s]}</option>
               ))}
             </Select>
           </Field>
           <Field label="Shift" htmlFor="sh" hint="Used when status = working">
-            <Select id="sh" value={shiftCode} disabled={readOnly || status !== 'working'} onChange={(e) => setShiftCode(e.target.value)}>
-              {['GEN', 'EVE', 'NIGHT', 'MID'].map((s) => <option key={s} value={s}>{s}</option>)}
+            <Select id="sh" value={shiftCode} disabled={allocationDisabled} onChange={(e) => setShiftCode(e.target.value)}>
+              {shifts.map((shift) => <option key={shift.code} value={shift.code}>{shift.code} · {shift.name}</option>)}
             </Select>
           </Field>
           <Field label="Lock" hint="Locked entries are preserved on regeneration">
@@ -104,36 +107,37 @@ export function EntryDialog({
 
         <div>
           <p className="mb-1.5 text-sm font-medium">Allocations</p>
-          {allocRows.length === 0 ? (
-            <p className="rounded-md border border-dashed border-border px-3 py-3 text-xs text-muted-foreground">
-              No brand allocations ({STATUS_LABELS[entry.status]}).
-            </p>
-          ) : (
-            <div className="rounded-md border border-border">
-              <table className="w-full text-xs">
-                <thead>
-                  <tr className="border-b border-border bg-muted/50 text-left text-[11px] uppercase text-muted-foreground">
-                    <th className="px-3 py-1.5 font-semibold">Brand</th>
-                    <th className="px-3 py-1.5 font-semibold">Process</th>
-                    <th className="px-3 py-1.5 font-semibold">Units</th>
-                    <th className="px-3 py-1.5 font-semibold">Type</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {allocRows.map((r, i) => (
-                    <tr key={i} className="border-b border-border last:border-0">
-                      <td className="px-3 py-1.5">{r.brand}</td>
-                      <td className="px-3 py-1.5">{r.process}</td>
-                      <td className="px-3 py-1.5">{r.units}</td>
-                      <td className="px-3 py-1.5">
-                        <Badge variant={r.backup ? 'warning' : 'secondary'}>{r.backup ? 'backup' : 'primary'}</Badge>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+          {allocations.length === 0 && <p className="text-xs text-muted-foreground">No brand allocations.</p>}
+          {allocations.map((allocation, index) => (
+            <div key={index} className="mb-2 grid gap-2 rounded-md border p-2 sm:grid-cols-2">
+              <Select aria-label={`Brand ${index + 1}`} disabled={allocationDisabled} value={allocation.brand}
+                onChange={(event) => editAllocation(index, { brand: event.target.value })}>
+                {brands.map((brand) => <option key={brand._id} value={brand._id}>{brand.name}</option>)}
+              </Select>
+              <Select aria-label={`Process ${index + 1}`} disabled={allocationDisabled} value={allocation.process ?? ''}
+                onChange={(event) => editAllocation(index, { process: event.target.value })}>
+                {processes.map((process) => <option key={process._id} value={process._id}>{process.name}</option>)}
+              </Select>
+              <Input aria-label={`Workload units ${index + 1}`} disabled={allocationDisabled}
+                type="number" step="0.25" min="0.25" max="4" value={allocation.workloadUnits}
+                onChange={(event) => editAllocation(index, { workloadUnits: Number(event.target.value) })} />
+              <div className="flex flex-wrap items-center gap-2">
+                <label className="text-xs"><input type="checkbox" disabled={allocationDisabled}
+                  checked={allocation.asBackup} onChange={(event) => editAllocation(index, { asBackup: event.target.checked })} /> Backup</label>
+                {!allocationDisabled && <Button variant="outline" size="sm"
+                  onClick={() => setAllocations((current) => current.filter((_, i) => i !== index))}>
+                  Remove allocation
+                </Button>}
+              </div>
             </div>
+          ))}
+          {!allocationDisabled && !!brands.length && !!processes.length && (
+            <Button variant="outline" size="sm" onClick={() => setAllocations((current) => [
+              ...current,
+              { _id: '', brand: brands[0]._id, process: processes[0]._id, workloadUnits: 1, asBackup: false },
+            ])}>Add allocation</Button>
           )}
+
         </div>
 
         <Field label="Notes" htmlFor="notes">

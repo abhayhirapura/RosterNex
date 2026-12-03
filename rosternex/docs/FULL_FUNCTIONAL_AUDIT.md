@@ -1,0 +1,100 @@
+# RosterNex functional audit
+
+This audit distinguishes observations from the deployed browser, browser workflows backed by a disposable MongoDB, and server regressions. The status applies to the operation in each row. A screen rendering does not establish that its write actions work.
+
+- **PASS** means the expected operation was observed.
+- **FAIL** means the expected operation did not work or a required control is absent.
+- **BLOCKED** means the operation could not be performed under the existing demo permissions or isolation.
+- **NOT TESTED** means this audit has no sufficient evidence for the operation.
+
+## Functionality matrix
+
+| Operation | Expected | Actual or verification | Status |
+|---|---|---|---|
+| Manager sign-in, bad password, anonymous route | Create a session for valid credentials and reject other access | Chromium submits the actual form, verifies the dashboard and error, and checks the anonymous redirect | PASS |
+| Pod lead dashboard, persistence and sign-out | Load the lead dashboard, restore sign-in on reload, remove session on sign-out | Tablet Chromium visits, reloads and signs out; direct Settings navigation after sign-out redirects | PASS |
+| Pod lead private controls | The lead cannot use manager audit, publishing, or global settings | The dashboard audit link and manager-only roster transitions are hidden; server policy still enforces permissions | PASS |
+| Lead dashboard aggregate totals | Clearly distinguish team figures from company figures | Lead dashboard scopes people, leave, brands, coverage and conflicts to the pod. Integration verification checks six employees, five brands, one pod and December coverage | PASS |
+| Employee dashboard and roster | Show own working days, leave requests, and readable roster | Employee dashboard uses role-scoped roster and leave reads; Chromium opens it and goes to My Leave | PASS |
+| Employee creation and pod allocation | Save the selected pod and preserve it after refresh | Form now uses the server's pod field; local browser creates a pod and employee, filters by employee code and checks persisted data | PASS |
+| Employee capacity editing and deactivation | Persist capacity and inactive status | Local browser saves, reloads, and reopens the record to check both fields | PASS |
+| Employee hard deletion | Protect referenced workers and history | No employee hard-delete endpoint or browser action; deactivation is supported | BLOCKED |
+| Pod management | Create a pod and assign team members | Local browser persists a pod and uses it in employee creation | PASS |
+| Changing pod lead on an existing pod | Persist an eligible lead | Edit form exists; setting an existing member as lead was not independently exercised | NOT TESTED |
+| Brand creation, calendar, pod, and minimum rule | Save the brand's assigned pod and brand/process policy | Local browser creates the brand, chooses calendar B, checks its pod, creates a calendar-C rule with minimum two, and checks the rule after refresh | PASS |
+| All brand calendar exception editors | Configure custom weekdays, staffing by day, and dated overrides in the browser | Default rule, active flag and calendar override are editable; dated and weekday override editing is still API-only | FAIL |
+| Process creation and shift options | Save a process using an actual configured shift | Browser creates a process with MOR and verifies the row; options come from the Shift API | PASS |
+| Process edit and deletion | Update or remove eligible process records | Existing edit form was not exercised to persistence; public deletion is restricted | NOT TESTED |
+| Primary and backup resource assignments | Save each type and filter results after refreshing | Local browser posts actual assignment records and verifies both filtered rows after reload | PASS |
+| Resource assignment edit and hard removal | Support safe changes without allowing deletion of shared data | Public hard removal remains restricted server-side; permanent deletion is hidden; resource assignment editing has no browser form | FAIL |
+| Settings tabs | Load shifts, holidays, weekly offs, skills and availability | Browser navigates the shift, holiday, weekly-off, skills and availability tabs | PASS |
+| Shift, holiday, weekly-off, skill and availability writes | Save operating settings and keep weekday availability after reload | Browser creates a shift, holiday, employee-specific weekly-off rule and skill, and checks an availability change after reload | PASS |
+| All settings edits, exceptions, deletion and downstream scenarios | Verify each control and policy combination end to end | Settings creation and one weekday update were exercised. Other editing and propagation scenarios remain open | NOT TESTED |
+| Leave creation, manager approval and rejection | Persist decisions and expose them after reload | Browser creates and approves a leave on an existing assigned date, then checks the approval after reload; separate request tests rejection | PASS |
+| Employee pending-leave cancellation | Allow withdrawal of own pending request | Browser submits and cancels after reload; integration test verifies ownership | PASS |
+| Cancellation of an already approved request | Support reversal under policy, with affected rosters revalidated | Existing decision transition permits only pending requests | FAIL |
+| Comp-off request and approval | Store decision and retain it after refresh | Local browser creates a comp-off, approves it, reloads the page and checks approved state | PASS |
+| Comp-off cancellation and rejection | Persist each supported decision and verify resulting availability | Only approval was exercised through the browser | NOT TESTED |
+| December 2026 roster generation | Generate full coverage from the persisted input rules | Local browser clicks Generate; a separate staffing recount checks requirements against distinct workers and compares totals to API metrics | PASS |
+| February 2027 staffing shortage | Show the real shortage and offer only eligible backups | Conflict Center displays the SonicBeat requirement of four and actual two; recommendation dialog reports no eligible backup | PASS |
+| Company, pod, brand, process and employee views | Show a roster grid for the selected scope | Browser verifies all five views; changing views preserves period links. Default brand/process filters are applied to the grid | PASS |
+| Month and year navigation | Preserve period across actual in-app navigation | Browser takes the roster link into Conflict Center and switches to February using controls | PASS |
+| Multiple shifts and process allocations | Display each shift and count each worker once per day | Grid now groups entries by employee and date; compatibility and allocation logic have server regressions. Browser edit of a specific shift within a multi-shift cell remains unchecked | NOT TESTED |
+| Manual edit, remove allocation, lock/unlock | Save changes and keep locks after reload | Browser locks, refreshes, unlocks, then removes the invalid allocation and saves the leave status | PASS |
+| Conflict and coverage refresh | Show updated conflicts/coverage without incompatible cached data | Browser verifies the SPA transition, reduced coverage after approval, filtered conflict, and restored coverage after applying backup | PASS |
+| Conflict filter combinations | Match date, type, severity, employee, brand and text independently | Severity and date exercised. Other combinations are not established by this audit | NOT TESTED |
+| Backup recommendations and apply | Offer eligible backups and persist targeted repairs | Browser opens recommendations, applies a candidate, and sees 100% coverage and zero blocking conflicts before and after publication | PASS |
+| Revalidation, review, approval, publication and reopen | Recompute conflicts, prevent invalid approval, publish only a valid revision | Browser invokes revalidation in the dedicated check; repair flow verifies refusal and subsequent successful publication after repair. Reopen after publication was not exercised by this audit's browser path | PASS |
+| Version history and CSV | Load history and download an authenticated CSV | Browser opens Versions and downloads after reloading the published roster | PASS |
+| Audit navigation and login filtering | Show actual matching recorded activity | Chromium filters by login and observes an entry; not every action filter was exercised | PASS |
+| Leave notification routing | Deliver approval notifications to the employee user account and link to Leave | API integration verifies recipient and route; employee notification click and mark-read were not exercised | PASS |
+| All dashboard counts and charts | Independently reconcile every chart and total against MongoDB | Coverage is independently recounted; other dashboard series have not been reconciled field by field | NOT TESTED |
+| Responsive desktop, tablet and mobile | Keep tested screens usable with no page overflow | Desktop Chromium completes writes; lead tablet dashboard and manager mobile roster have overflow and navigation assertions | PASS |
+| Every viewport × page × dialog permutation | Preserve usable layouts across all screens | Only representative sizes and routes were measured | NOT TESTED |
+
+## Defects and changes
+
+| Before | Root cause | Fix and regression |
+|---|---|---|
+| Production Conflict Center showed zero warnings after opening via the sidebar from Company Roster | The two screens stored differently shaped responses under the same TanStack Query key | Both screens now cache the API's data shape. The browser test takes the in-app link and verifies all 66 December warnings and the February shortage |
+| Roster periods drifted between views, and management actions could leave stale conflicts | Period lived in component-local state and write actions did not invalidate every dependent cache | Period rides in the roster and conflict links. Generation, edits, leave decisions and revalidation refresh the dependent queries |
+| The roster editor showed allocations as text and could not unlock an entry | The form always sent shift/status fields even when unlocking; the API correctly refused protected edits | Editable allocation rows use real brand/process/shift data. Unlocks send only allowed fields. Browser locks, refreshes, unlocks and fixes the leave entry |
+| Simultaneous shifts could disappear in the grid | The index overwrote an employee/date entry with the next shift | Grid now keeps all entries and counts distinct employees in daily totals |
+| Employee and assignment creates failed, brand pod selection could be discarded | Forms sent UI identifiers with names that differed from API request fields | Corrected the payloads and tested creation and persistence through browsers |
+| Employee form offered an invalid on-leave status and pods had no management form | Form options disagreed with the server enum and Pods was read only | Employee form honors the API enum; Pods can create and edit via its existing endpoints |
+| Inactive staffing rules appeared active and brand/process rule changes lacked a form | Detail UI hardcoded the active display and rendered configs only as text | Rule editing displays the persisted status and supports default minimum, override calendar and active state |
+| Hard-coded shift dropdown omitted MOR and could offer nonexistent NIGHT | Client did not query shift definitions | Process and roster forms select live shift records |
+| Calendar B incorrectly opened on a public holiday that fell on Sunday | Sunday was checked before the holiday | Unit regression verifies Sunday holidays take precedence for calendar B |
+| Employee dashboard navigation looped back to My Roster and the pod lead dashboard advertised the forbidden audit link | Sidebar and dashboard links disagreed with the role guards | Added a role-scoped employee dashboard, scoped lead metrics, and removed the forbidden lead link |
+| Employees had no self-service leave cancellation and approvals went to an employee document ID | Decision route required reviewer privileges and notification references are user IDs | Added owner-scoped pending cancellation and corrected notification recipients and links. Browser and API regressions cover these cases |
+
+## Original Datastraw assessment traceability
+
+The original assessment asks for a working rostering application and a demonstrated change after generation. Sections 3A–F below follow the original PDF. Supporting verification for the expanded handoff and candidate deliverables is in [the submission checklist](SUBMISSION_CHECKLIST.md).
+
+| PDF item | Verification | Status |
+|---|---|---|
+| 3A and 4 · Realistic employees, brands, and pods | Use persisted seeded employees, brands, and pods; browser and API expose real records | PASS |
+| 3A · Employee and pod management | Browser creates a pod, allocates an employee, changes capacity and deactivates that employee | PASS |
+| 3A · Primary and backup resources | Browser creates and filters both types, with persistence checked on refresh | PASS |
+| 3B · Brand/process-specific calendars and minimum coverage | Browser creates a brand and rule; independent December recount uses the site's persisted rules; Sunday holiday regression exercises Calendar B | PASS |
+| 3B · All custom calendar overrides through the browser | Dated and weekday overrides are not editable through the browser | FAIL |
+| 3C · Generate a roster that respects constraints | Browser generates December and recounts coverage. Engine and API checks exercise rules and stored entries | PASS |
+| 3D · Identify infeasible demand, validate changes, and show alternatives | December warnings and February shortage both render. Browser applies a backup after a leave-driven gap and verifies the no-backup case separately | PASS |
+| 3E · Five views, manual editing and validation | Browser coverage includes five views, period changes, removal of allocations and locking | PASS |
+| 3F · Demonstrate a post-generation change | Revised workflow approves leave, observes the gap, repairs it and publishes the revised roster | PASS |
+| 7–9 · Deploy app with source, setup and approach | Repository and live URLs document the deployment and setup; README contains the eight answers | PASS |
+| 7–9 · Reviewer-accessible candidate recording and LinkedIn URL | Script and draft exist. Recording and candidate profile link are pending | BLOCKED |
+
+## Disposable workspace and demo recording
+
+Run `node scripts/audit-local.mjs --serve` from the project directory. The command starts the same frontend and API against a separately seeded, disposable MongoDB. It prints the loopback URL. Stop the command when the session ends. This is the resettable reviewer workspace for reference-data writes and the seeded months. A production audit period isolates roster and leave dates. It is still within the shared deployment and is visible to other authorized demo users.
+
+1. Open Company-wide Roster in the resettable workspace and choose December 2026. Generate and show 100% coverage, the working entries, and the approval controls.
+2. Open View conflicts and show December warnings. Choose February 2027 and filter to Blocking. Open SonicBeat's recommendation dialog and show the four-required, two-assigned shortfall.
+3. Switch to an unused month. Generate and select a worker on an allocated date with an eligible backup. Use Leave & Time-off to submit and approve a one-day leave for that worker. Return to the saved roster and show reduced coverage.
+4. In the worker's original cell, remove the invalid allocation, select Leave, and save. Follow View conflicts, filter by that date, open Recommend backup, and apply one candidate.
+5. Return to Company-wide Roster. Confirm full coverage and zero blocking conflicts. Submit for review, approve, publish, refresh, open Versions, and export the CSV.
+6. Sign in as pod lead and employee in fresh sessions and show their permitted dashboards and scoped rosters. Keep browser developer tools, credentials and connection settings out of the recording.
+
+For a repeatable browser recording rehearsal, run `node scripts/audit-local.mjs functional-audit.spec.ts`. The browser spec chooses a saved working allocation whose backup can be recommended in the current fixture.

@@ -64,7 +64,7 @@ export function EmployeesPage() {
     mutationFn: () => {
       const body = {
         ...form,
-        podId: form.podId || undefined,
+        pod: form.podId,
         dailyCapacity: Number(form.dailyCapacity),
         maxBrandsPerDay: Number(form.maxBrandsPerDay),
       };
@@ -188,7 +188,7 @@ export function EmployeesPage() {
           </Field>
           <Field label="Pod" htmlFor="f-pod">
             <Select id="f-pod" value={form.podId} onChange={(e) => setForm({ ...form, podId: e.target.value })}>
-              <option value="">No pod</option>
+              <option value="">Select a pod</option>
               {pods.map((p) => <option key={p._id} value={p._id}>{p.name}</option>)}
             </Select>
           </Field>
@@ -196,19 +196,18 @@ export function EmployeesPage() {
             <Select id="f-status" value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value })}>
               <option value="active">active</option>
               <option value="inactive">inactive</option>
-              <option value="onLeave">onLeave</option>
             </Select>
           </Field>
           <Field label="Daily capacity (units)" htmlFor="f-cap">
-            <Input id="f-cap" type="number" min="0" step="0.5" value={form.dailyCapacity} onChange={(e) => setForm({ ...form, dailyCapacity: e.target.value })} />
+            <Input id="f-cap" type="number" min="0.1" max="4" step="0.1" value={form.dailyCapacity} onChange={(e) => setForm({ ...form, dailyCapacity: e.target.value })} />
           </Field>
           <Field label="Max brands / day" htmlFor="f-mbd">
-            <Input id="f-mbd" type="number" min="1" value={form.maxBrandsPerDay} onChange={(e) => setForm({ ...form, maxBrandsPerDay: e.target.value })} />
+            <Input id="f-mbd" type="number" min="1" max="6" value={form.maxBrandsPerDay} onChange={(e) => setForm({ ...form, maxBrandsPerDay: e.target.value })} />
           </Field>
         </div>
         <div className="mt-5 flex justify-end gap-2">
           <Button variant="outline" size="sm" onClick={() => setEditing(null)}>Cancel</Button>
-          <Button size="sm" disabled={save.isPending || !form.name || !form.email} onClick={() => save.mutate()}>
+          <Button size="sm" disabled={save.isPending || !form.name.trim() || !form.email || !form.podId || form.empCode.trim().length < 2} onClick={() => save.mutate()}>
             {save.isPending ? 'Saving…' : 'Save'}
           </Button>
         </div>

@@ -17,6 +17,7 @@ import {
   updateEmployee,
 } from '../controllers/managementController.js';
 import {
+  cancelOwnLeave,
   createCompOff,
   createLeave,
   decideCompOff,
@@ -74,6 +75,7 @@ router.post('/leaves', validateBody(z.object({
   halfDayEnd: z.boolean().optional(),
   reason: z.string().max(500).optional(),
 })), createLeave);
+router.post('/leaves/:id/cancel', cancelOwnLeave);
 router.post('/leaves/:id/decision', requireManagerOrLead, decideLeave);
 
 /* Comp-offs */

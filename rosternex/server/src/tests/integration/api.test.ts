@@ -254,7 +254,37 @@ describe('manual entry editing', () => {
   });
 });
 
+it('reports a pod dashboard scoped to six employees and their five brands', async () => {
+  const response = await request(app).get('/api/dashboard?year=2026&month=12').set('Authorization', `Bearer ${leadToken}`);
+  expect(response.status).toBe(200);
+  expect(response.body.data.totals).toMatchObject({ activeEmployees: 6, activeBrands: 5, activePods: 1 });
+  expect(response.body.data.employees).toHaveLength(6);
+  expect(response.body.data.coverage.coveragePct).toBe(100);
+});
+
 describe('leave workflow', () => {
+  it('keeps leave cancellation scoped to its owner and notifies the account on approval', async () => {
+    const employee = { Authorization: `Bearer ${employeeToken}` };
+    const manager = { Authorization: `Bearer ${managerToken}` };
+    const me = await request(app).get('/api/auth/me').set(employee);
+    const input = { employee: me.body.data.employeeId, startDate: '2031-01-10', endDate: '2031-01-10' };
+    const pending = await request(app).post('/api/leaves').set(employee).send(input);
+    expect(pending.status).toBe(201);
+    const path = `/api/leaves/${pending.body.data._id}`;
+    expect((await request(app).post(path + '/cancel').set(manager)).status).toBe(404);
+    const cancelled = await request(app).post(path + '/cancel').set(employee);
+    expect(cancelled.body.data.status).toBe('cancelled');
+
+    const second = await request(app).post('/api/leaves').set(employee).send({ ...input, startDate: '2031-02-10', endDate: '2031-02-10' });
+    expect(second.status).toBe(201);
+    const approved = await request(app).post(`/api/leaves/${second.body.data._id}/decision`).set(manager).send({ status: 'approved' });
+    expect(approved.status).toBe(200);
+    const notifications = await request(app).get('/api/notifications').set(employee);
+    expect(notifications.body.data).toEqual(expect.arrayContaining([
+      expect.objectContaining({ title: 'Leave approved', link: '/leaves', body: expect.stringContaining('2031-02-10') }),
+    ]));
+  });
+
   it('approves the pending leave request', async () => {
     const list = await request(app)
       .get('/api/leaves?status=pending')

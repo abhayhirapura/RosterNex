@@ -119,6 +119,8 @@ rosternex/
 ```
 
 
+For browser workflow evidence, coverage gaps, and the resettable test workspace, see [the full functional audit](docs/FULL_FUNCTIONAL_AUDIT.md).
+
 ## Approach and assessment answers
 
 RosterNex uses a TypeScript scheduling engine, a React interface, and an Express API backed by MongoDB. The engine separates calendar expansion, eligibility, assignment, and independent validation so an operations manager can see both a proposed schedule and the rules it violates.

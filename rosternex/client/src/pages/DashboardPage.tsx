@@ -1,3 +1,4 @@
+import { useAuth } from '../lib/auth';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import {
@@ -58,10 +59,13 @@ function StatCard({
 }
 
 export function DashboardPage() {
-  const { data, isLoading } = useQuery({
+  const { user } = useAuth();
+  const { data, isLoading, error } = useQuery({
     queryKey: ['dashboard'],
     queryFn: () => api<Dashboard>('/dashboard'),
   });
+
+  if (error) return <p role="alert">Could not load dashboard. {error.message}</p>;
 
   if (isLoading || !data) {
     return (
@@ -84,7 +88,7 @@ export function DashboardPage() {
         <div>
           <h1 className="text-lg font-semibold">Dashboard</h1>
           <p className="text-xs text-muted-foreground">
-            Current roster period: {monthName(m)} {y} · status{' '}
+            {user?.role === 'podLead' ? 'Pod roster period' : 'Current roster period'}: {monthName(m)} {y} · status{' '}
             <Badge variant={coverage.rosterStatus === 'published' ? 'success' : 'secondary'}>
               {coverage.rosterStatus}
             </Badge>
@@ -187,9 +191,9 @@ export function DashboardPage() {
                 </div>
               ))}
               {recentChanges.length === 0 && <p className="text-xs text-muted-foreground">No changes yet.</p>}
-              <Link to="/audit" className="block pt-1 text-xs font-medium text-primary hover:underline">
+              {user?.role === 'operationsManager' && <Link to="/audit" className="block pt-1 text-xs font-medium text-primary hover:underline">
                 View full audit log →
-              </Link>
+              </Link>}
             </CardContent>
           </Card>
         </div>

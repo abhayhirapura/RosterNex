@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useParams, useSearchParams } from 'react-router-dom';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
 import {
   Play, FileDown, RefreshCw, Send, Check, X, Upload, CalendarClock,
 } from 'lucide-react';
@@ -23,8 +23,8 @@ import { EntryDialog } from './EntryDialog';
 interface RosterResponse {
   roster: MonthlyRoster;
   entries: RosterEntry[];
-  blockingConflicts: Conflict[];
-  warningConflicts: Conflict[];
+  blockingConflicts: number;
+  warningConflicts: number;
   versions: RosterVersion[];
 }
 
@@ -63,8 +63,8 @@ export function RosterPage() {
 
   const view = params.view || 'employee'; // /my-roster maps to employee view
   const now = new Date();
-  const [year, setYear] = useState(Number(searchParams.get('y')) || now.getFullYear());
-  const [month, setMonth] = useState(Number(searchParams.get('m')) || now.getMonth() + 1);
+  const year = Number(searchParams.get('y')) || now.getFullYear();
+  const month = Number(searchParams.get('m')) || now.getMonth() + 1;
   const [podFilter, setPodFilter] = useState(searchParams.get('pod') || '');
   const [brandFilter, setBrandFilter] = useState(searchParams.get('brand') || '');
   const [processFilter, setProcessFilter] = useState(searchParams.get('process') || '');
@@ -83,14 +83,14 @@ export function RosterPage() {
     setSearchParams(next, { replace: true });
   };
 
-  const { data: rosterData, isLoading } = useQuery({
+  const { data: rosterData, isLoading, error: rosterError } = useQuery({
     queryKey: ['roster', year, month],
     queryFn: () => api<RosterResponse>(`/rosters/by-month?year=${year}&month=${month}`),
     retry: false,
   });
 
   const { data: employees = [] } = useQuery({
-    queryKey: ['employees', 'all'],
+    queryKey: ['employees', 'active'],
     queryFn: () => api<EmployeeLite[]>('/employees?limit=200&status=active'),
   });
   const { data: brands = [] } = useQuery({
@@ -115,12 +115,17 @@ export function RosterPage() {
     queryFn: () => apiWithMeta<Conflict[]>(`/rosters/${rosterData!.roster._id}/conflicts?limit=500`).then((r) => r.data),
   });
 
+  const invalidateRoster = () => {
+    void queryClient.invalidateQueries({ queryKey: ['roster', year, month] });
+    void queryClient.invalidateQueries({ queryKey: ['conflicts', rosterData?.roster._id] });
+    void queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+  };
+
   const generate = useMutation({
     mutationFn: () => api<{ roster: MonthlyRoster }>(`/rosters/generate`, { method: 'POST', body: { year, month } }),
     onSuccess: (d) => {
       toast('success', 'Roster generated', `Coverage ${d.roster.metrics?.coveragePct}%`);
-      queryClient.invalidateQueries({ queryKey: ['roster', year, month] });
-      queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+      invalidateRoster();
     },
     onError: (e: Error) => toast('error', 'Generation failed', e.message),
   });
@@ -131,7 +136,7 @@ export function RosterPage() {
     onSuccess: (r) => {
       toast('success', `Status → ${r.status}`);
       setConfirmAction(null);
-      queryClient.invalidateQueries({ queryKey: ['roster', year, month] });
+      invalidateRoster();
     },
     onError: (e: Error) => toast('error', 'Status change failed', e.message),
   });
@@ -140,7 +145,7 @@ export function RosterPage() {
     mutationFn: () => api(`/rosters/${rosterData!.roster._id}/revalidate`, { method: 'POST' }),
     onSuccess: () => {
       toast('success', 'Revalidation complete');
-      queryClient.invalidateQueries({ queryKey: ['roster', year, month] });
+      invalidateRoster();
     },
     onError: (e: Error) => toast('error', 'Revalidation failed', e.message),
   });
@@ -210,13 +215,17 @@ export function RosterPage() {
   }, [employees, view, podFilter, pods, brandFilter, brands, processFilter, processes, employeeFilter, user, search, showGapsOnly, entries, conflicts]);
 
   const entryIndex = useMemo(() => {
-    const map = new Map<string, RosterEntry>();
-    for (const e of entries) map.set(`${e.employee}|${e.date}`, e);
+    const map = new Map<string, RosterEntry[]>();
+    for (const entry of entries) {
+      const key = `${entry.employee}|${entry.date}`;
+      const day = map.get(key) ?? [];
+      day.push(entry);
+      map.set(key, day);
+    }
     return map;
   }, [entries]);
 
-  const blocking = conflicts.filter((c) => c.severity === 'blocking');
-  const warnings = conflicts.filter((c) => c.severity === 'warning');
+
 
   const statusBadge = (s: string) => (
     <Badge variant={s === 'published' ? 'success' : s === 'approved' ? 'info' : s === 'underReview' ? 'warning' : 'secondary'}>
@@ -239,9 +248,9 @@ export function RosterPage() {
       <div className="space-y-4">
         <h1 className="text-lg font-semibold">{monthName(month)} {year} roster</h1>
         <EmptyState
-          title="No roster for this period"
-          description="Generate a constraint-aware roster for this month to get started."
-          action={isManager ? (
+          title={rosterError ? 'Could not load roster' : 'No roster for this period'}
+          description={rosterError?.message ?? 'Generate a roster for this month to get started.'}
+          action={isManager && !rosterError ? (
             <Button onClick={() => generate.mutate()} disabled={generate.isPending}>
               <Play className="h-4 w-4" /> {generate.isPending ? 'Generating…' : 'Generate roster'}
             </Button>
@@ -268,7 +277,7 @@ export function RosterPage() {
           </div>
           <p className="text-xs text-muted-foreground">
             {monthName(month)} {year} · {roster.metrics?.coveragePct ?? '—'}% coverage ·{' '}
-            {blocking.length} blocking · {warnings.length} warnings
+            {rosterData.blockingConflicts} blocking · {rosterData.warningConflicts} warnings
             {roster.lastChangeSummary ? ` · ${roster.lastChangeSummary}` : ''}
           </p>
         </div>
@@ -279,16 +288,18 @@ export function RosterPage() {
               <Play className="h-3.5 w-3.5" /> {generate.isPending ? 'Generating…' : 'Generate'}
             </Button>
           )}
-          <Button variant="outline" size="sm" onClick={() => revalidate.mutate()} disabled={revalidate.isPending || !canEdit}>
+          <Button variant="outline" size="sm" onClick={() => revalidate.mutate()} disabled={revalidate.isPending || !editable}>
             <RefreshCw className={cn('h-3.5 w-3.5', revalidate.isPending && 'animate-spin')} /> Revalidate
           </Button>
           <Button variant="outline" size="sm" onClick={exportCsv}>
             <FileDown className="h-3.5 w-3.5" /> Export CSV
           </Button>
+          {canEdit && <Link className="self-center text-sm underline" to={`/conflicts?y=${year}&m=${month}`}>View conflicts</Link>}
           {isManager && <Button variant="outline" size="sm" onClick={() => setShowVersions(true)}>
             <CalendarClock className="h-3.5 w-3.5" /> Versions
           </Button>}
-          {canEdit && STATUS_FLOW[roster.status]?.map((f) => (
+          {canEdit && STATUS_FLOW[roster.status]?.filter((flow) => isManager ||
+            roster.status === 'draft' || (roster.status === 'underReview' && flow.next === 'draft')).map((f) => (
             <Button
               key={f.next}
               size="sm"
@@ -305,15 +316,15 @@ export function RosterPage() {
       <Card>
         <CardContent className="flex flex-wrap items-end gap-3 p-3">
           <Field label="Month" htmlFor="month" className="w-32">
-            <Select id="month" value={month} onChange={(e) => { setMonth(Number(e.target.value)); setParam('m', e.target.value); }}>
+            <Select id="month" value={month} onChange={(e) => { setParam('m', e.target.value); }}>
               {Array.from({ length: 12 }, (_, i) => (
                 <option key={i + 1} value={i + 1}>{monthName(i + 1)}</option>
               ))}
             </Select>
           </Field>
           <Field label="Year" htmlFor="year" className="w-24">
-            <Select id="year" value={year} onChange={(e) => { setYear(Number(e.target.value)); setParam('y', e.target.value); }}>
-              {[2026, 2027, 2028].map((y) => <option key={y} value={y}>{y}</option>)}
+            <Select id="year" value={year} onChange={(e) => { setParam('y', e.target.value); }}>
+              {Array.from(new Set([2026, 2027, 2028, now.getFullYear(), year])).sort().map((y) => <option key={y} value={y}>{y}</option>)}
             </Select>
           </Field>
           {view === 'pod' && (
@@ -380,8 +391,8 @@ export function RosterPage() {
           holidaySet={holidaySet}
           conflictByCell={conflictByCell}
           view={view}
-          brandFilter={brandFilter}
-          processFilter={processFilter}
+          brandFilter={view === 'brand' ? brandFilter || brands[0]?._id || '' : ''}
+          processFilter={view === 'process' ? processFilter || processes[0]?._id || '' : ''}
           onEdit={editable ? (entry, employee) => setEditing({ entry, employee }) : undefined}
         />
       )}
@@ -405,7 +416,7 @@ export function RosterPage() {
           onClose={() => setEditing(null)}
           onSaved={() => {
             setEditing(null);
-            queryClient.invalidateQueries({ queryKey: ['roster', year, month] });
+            invalidateRoster();
           }}
         />
       )}

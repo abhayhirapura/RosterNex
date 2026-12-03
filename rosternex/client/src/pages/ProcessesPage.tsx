@@ -26,6 +26,11 @@ export function ProcessesPage() {
     queryFn: () => api<ProcessLite[]>('/processes'),
   });
 
+  const { data: shifts = [] } = useQuery({
+    queryKey: ['shifts'],
+    queryFn: () => api<{ code: string; name: string }[]>('/shifts'),
+  });
+
   const save = useMutation({
     mutationFn: () => {
       const body = { ...form, defaultMinStaffing: Number(form.defaultMinStaffing) };
@@ -110,7 +115,7 @@ export function ProcessesPage() {
           <div className="grid grid-cols-2 gap-4">
             <Field label="Default shift" htmlFor="p-shift">
               <Select id="p-shift" value={form.defaultShift} onChange={(e) => setForm({ ...form, defaultShift: e.target.value })}>
-                {['GEN', 'EVE', 'NIGHT', 'MID'].map((s) => <option key={s}>{s}</option>)}
+                {shifts.map((shift) => <option key={shift.code} value={shift.code}>{shift.code} · {shift.name}</option>)}
               </Select>
             </Field>
             <Field label="Default min staffing" htmlFor="p-staff">

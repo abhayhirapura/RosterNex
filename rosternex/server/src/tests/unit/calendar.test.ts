@@ -23,6 +23,14 @@ describe('operating calendars', () => {
     expect(resolveOpen(withHoliday, b, c, '2026-03-11').open).toBe(true); // normal day
   });
 
+  it('calendar B closes when a public holiday falls on Sunday', () => {
+    const b = ctx.brands.find((brand) => brand.id === 'B1')!;
+    const c = ctx.configs.find((config) => config.brandId === 'B1')!;
+    const date = '2026-03-08';
+    const withHoliday = { ...ctx, holidays: [{ date, brandId: null, name: 'Sunday holiday' }] };
+    expect(resolveOpen(withHoliday, b, c, date).open).toBe(false);
+  });
+
   it('calendar C closes on Sundays and public holidays', () => {
     const b = ctx.brands.find((x) => x.id === 'B2')!;
     const c = ctx.configs.find((x) => x.brandId === 'B2')!;

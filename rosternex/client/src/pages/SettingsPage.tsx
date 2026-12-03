@@ -42,6 +42,7 @@ export function SettingsPage() {
   const { toast } = useToast();
   const queryClient = useQueryClient();
   const isManager = user?.role === 'operationsManager';
+  const canDelete = isManager && !user?.email.endsWith('@rosternex.demo');
   const [tab, setTab] = useState<'shifts' | 'holidays' | 'weekly' | 'skills' | 'availability'>('shifts');
   const [shiftDialog, setShiftDialog] = useState(false);
   const [holidayDialog, setHolidayDialog] = useState(false);
@@ -51,7 +52,7 @@ export function SettingsPage() {
   const [shiftForm, setShiftForm] = useState({ code: '', name: '', start: '09:00', end: '18:00', order: '1', overnight: false, compatibleWith: '' });
   const [holidayForm, setHolidayForm] = useState({ name: '', date: '2027-01-01', country: 'IN' });
   const [skillForm, setSkillForm] = useState({ code: '', name: '', description: '' });
-  const [ruleForm, setRuleForm] = useState({ scope: 'global', offDay: 'sun', mandatory: false, minRestDaysPerWeek: '1', notes: '' });
+  const [ruleForm, setRuleForm] = useState({ scope: 'global', employee: '', offDay: 'sun', mandatory: false, minRestDaysPerWeek: '1', notes: '' });
 
   const { data: shifts, isLoading: shiftsLoading } = useQuery({ queryKey: ['shifts'], queryFn: () => api<Shift[]>('/shifts') });
   const { data: holidays, isLoading: holidaysLoading } = useQuery({ queryKey: ['holidays'], queryFn: () => api<Holiday[]>('/holidays') });
@@ -91,11 +92,17 @@ export function SettingsPage() {
     onError: (e: Error) => toast('error', 'Create failed', e.message),
   });
 
+  const { data: ruleEmployees = [] } = useQuery({
+    queryKey: ['employees', 'active'],
+    enabled: ruleDialog && ruleForm.scope === 'employee',
+    queryFn: () => api<{ _id: string; name: string }[]>('/employees?limit=200&status=active'),
+  });
+
   const createRule = useMutation({
     mutationFn: () =>
       api('/weekly-off-rules', {
         method: 'POST',
-        body: { ...ruleForm, minRestDaysPerWeek: Number(ruleForm.minRestDaysPerWeek) },
+        body: { ...ruleForm, employee: ruleForm.scope === 'employee' ? ruleForm.employee : null, minRestDaysPerWeek: Number(ruleForm.minRestDaysPerWeek) },
       }),
     onSuccess: () => { toast('success', 'Rule created'); setRuleDialog(false); invalidate(); },
     onError: (e: Error) => toast('error', 'Create failed', e.message),
@@ -167,7 +174,7 @@ export function SettingsPage() {
                   <TableRow>
                     <TableHead>Code</TableHead><TableHead>Name</TableHead><TableHead>Window</TableHead>
                     <TableHead>Order</TableHead><TableHead>Compatible with</TableHead><TableHead>Status</TableHead>
-                    {isManager && <TableHead className="text-right" />}
+                    {canDelete && <TableHead className="text-right" />}
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -184,7 +191,7 @@ export function SettingsPage() {
                         </div>
                       </TableCell>
                       <TableCell><Badge variant={s.active ? 'success' : 'secondary'}>{s.active ? 'active' : 'off'}</Badge></TableCell>
-                      {isManager && (
+                      {canDelete && (
                         <TableCell className="text-right">
                           <Button variant="ghost" size="sm" onClick={() => setDeleting({ kind: 'shifts', id: s._id, name: s.code })} aria-label="Delete shift">
                             <Trash2 className="h-3.5 w-3.5 text-destructive" />
@@ -215,7 +222,7 @@ export function SettingsPage() {
                 <TableHeader>
                   <TableRow>
                     <TableHead>Name</TableHead><TableHead>Date</TableHead><TableHead>Country</TableHead>
-                    {isManager && <TableHead className="text-right" />}
+                    {canDelete && <TableHead className="text-right" />}
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -224,7 +231,7 @@ export function SettingsPage() {
                       <TableCell className="font-medium">{h.name}</TableCell>
                       <TableCell className="text-xs">{h.date}</TableCell>
                       <TableCell className="text-xs">{h.country}</TableCell>
-                      {isManager && (
+                      {canDelete && (
                         <TableCell className="text-right">
                           <Button variant="ghost" size="sm" onClick={() => setDeleting({ kind: 'holidays', id: h._id, name: h.name })} aria-label="Delete holiday">
                             <Trash2 className="h-3.5 w-3.5 text-destructive" />
@@ -256,7 +263,7 @@ export function SettingsPage() {
                   <TableRow>
                     <TableHead>Scope</TableHead><TableHead>Off day</TableHead><TableHead>Mandatory</TableHead>
                     <TableHead>Min rest / week</TableHead><TableHead>Notes</TableHead>
-                    {isManager && <TableHead className="text-right" />}
+                    {canDelete && <TableHead className="text-right" />}
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -267,7 +274,7 @@ export function SettingsPage() {
                       <TableCell><Badge variant={r.mandatory ? 'destructive' : 'muted'}>{r.mandatory ? 'hard' : 'soft'}</Badge></TableCell>
                       <TableCell className="text-xs">{r.minRestDaysPerWeek}</TableCell>
                       <TableCell className="max-w-[260px] truncate text-xs text-muted-foreground">{r.notes || '—'}</TableCell>
-                      {isManager && (
+                      {canDelete && (
                         <TableCell className="text-right">
                           <Button variant="ghost" size="sm" onClick={() => setDeleting({ kind: 'weekly-off-rules', id: r._id, name: `${r.offDay} rule` })} aria-label="Delete rule">
                             <Trash2 className="h-3.5 w-3.5 text-destructive" />
@@ -417,17 +424,22 @@ export function SettingsPage() {
           <Field label="Scope" htmlFor="r-scope">
             <Select id="r-scope" value={ruleForm.scope} onChange={(e) => setRuleForm({ ...ruleForm, scope: e.target.value })}>
               <option value="global">global</option>
-              <option value="pod">pod</option>
               <option value="employee">employee</option>
             </Select>
           </Field>
+          {ruleForm.scope === 'employee' && <Field label="Employee" htmlFor="rule-employee">
+            <Select id="rule-employee" value={ruleForm.employee} onChange={(event) => setRuleForm({ ...ruleForm, employee: event.target.value })}>
+              <option value="">Select employee</option>
+              {ruleEmployees.map((employee) => <option key={employee._id} value={employee._id}>{employee.name}</option>)}
+            </Select>
+          </Field>}
           <Field label="Off day" htmlFor="r-day">
             <Select id="r-day" value={ruleForm.offDay} onChange={(e) => setRuleForm({ ...ruleForm, offDay: e.target.value })}>
               {WEEKDAYS.map((d) => <option key={d} value={d}>{d}</option>)}
             </Select>
           </Field>
           <Field label="Min rest days / week" htmlFor="r-rest">
-            <Input id="r-rest" type="number" min="0" max="4" value={ruleForm.minRestDaysPerWeek} onChange={(e) => setRuleForm({ ...ruleForm, minRestDaysPerWeek: e.target.value })} />
+            <Input id="r-rest" type="number" min="0" max="3" value={ruleForm.minRestDaysPerWeek} onChange={(e) => setRuleForm({ ...ruleForm, minRestDaysPerWeek: e.target.value })} />
           </Field>
           <Field label="Type" htmlFor="r-mand">
             <Select id="r-mand" value={ruleForm.mandatory ? 'hard' : 'soft'} onChange={(e) => setRuleForm({ ...ruleForm, mandatory: e.target.value === 'hard' })}>
@@ -441,7 +453,7 @@ export function SettingsPage() {
         </div>
         <div className="mt-5 flex justify-end gap-2">
           <Button variant="outline" size="sm" onClick={() => setRuleDialog(false)}>Cancel</Button>
-          <Button size="sm" disabled={createRule.isPending} onClick={() => createRule.mutate()}>
+          <Button size="sm" disabled={createRule.isPending || (ruleForm.scope === 'employee' && !ruleForm.employee)} onClick={() => createRule.mutate()}>
             {createRule.isPending ? 'Creating…' : 'Create'}
           </Button>
         </div>

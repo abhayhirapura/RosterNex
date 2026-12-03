@@ -78,7 +78,6 @@ export function resolveOpen(
   if (calType === 'A') return { open: true, reason: '365-day operations' };
 
   if (calType === 'B') {
-    if (isSunday(date)) return { open: true, reason: 'Open on Sunday (calendar B)' };
     if (holidayName) return { open: false, reason: `Closed on public holiday: ${holidayName}` };
     return { open: true, reason: 'Daily operations' };
   }

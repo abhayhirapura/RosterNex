@@ -14,7 +14,8 @@ import { assessCoverage, summarizeCoverage } from '../scheduling/validation.js';
 import { engineEntryFromDoc } from '../services/rosterService.js';
 import { ok } from '../utils/response.js';
 import { listMonthDates } from '../scheduling/dateUtils.js';
-import { visibleEmployees } from '../services/accessService.js';
+import { podIdOfEmployee, visibleEmployees } from '../services/accessService.js';
+import { AppError } from '../utils/errors.js';
 
 /**
  * Dashboard metrics — all numbers derived from real persisted data.
@@ -26,26 +27,33 @@ import { visibleEmployees } from '../services/accessService.js';
 export async function getDashboard(req: Request, res: Response, next: NextFunction) {
   try {
     const now = new Date();
-    const year = Number(req.query.year) || now.getFullYear();
-    const month = Number(req.query.month) || now.getMonth() + 1;
+    const year = req.query.year === undefined ? now.getFullYear() : Number(req.query.year);
+    const month = req.query.month === undefined ? now.getMonth() + 1 : Number(req.query.month);
+    if (!Number.isInteger(year) || year < 2000 || year > 2100 || !Number.isInteger(month) || month < 1 || month > 12) {
+      throw AppError.badRequest('Select a valid roster month');
+    }
+    const isLead = req.user?.role === 'podLead';
+    const leadPod = isLead ? await podIdOfEmployee(req.user?.employeeId) : null;
+    const employeeFilter = await visibleEmployees(req.user);
+    const brandScope = isLead ? leadPod ? { pod: leadPod } : { _id: null } : {};
+    const podScope = isLead ? { _id: leadPod } : {};
+    const [employees, visibleBrands] = await Promise.all([
+      Employee.find({ status: 'active', ...employeeFilter }).select('empCode name pod dailyCapacity').populate('pod', 'code name').lean(),
+      Brand.find({ status: 'active', ...brandScope }).select('_id').lean(),
+    ]);
+    const memberIds = new Set(employees.map((employee) => String(employee._id)));
+    const brandIds = new Set(visibleBrands.map((brand) => String(brand._id)));
+    const leaveScope = isLead ? { employee: { $in: [...memberIds] } } : {};
+    const dates = listMonthDates(year, month);
 
-    const [
-      activeEmployees,
-      activeBrands,
-      activePods,
-      pendingLeaves,
-      approvedLeavesInRange,
-      upcomingHolidays,
-      roster,
-    ] = await Promise.all([
-      Employee.countDocuments({ status: 'active' }),
-      Brand.countDocuments({ status: 'active' }),
-      Pod.countDocuments({ active: true }),
-      LeaveRequest.countDocuments({ status: 'pending' }),
+    const [activePods, pendingLeaves, approvedLeavesInRange, upcomingHolidays, roster] = await Promise.all([
+      Pod.countDocuments({ active: true, ...podScope }),
+      LeaveRequest.countDocuments({ status: 'pending', ...leaveScope }),
       LeaveRequest.find({
         status: 'approved',
-        startDate: { $lte: listMonthDates(year, month).slice(-1)[0] },
-        endDate: { $gte: listMonthDates(year, month)[0] },
+        startDate: { $lte: dates.at(-1) },
+        endDate: { $gte: dates[0] },
+        ...leaveScope,
       }).lean(),
       PublicHoliday.find({ date: { $gte: now.toISOString().slice(0, 10) }, active: true })
         .sort({ date: 1 })
@@ -56,10 +64,12 @@ export async function getDashboard(req: Request, res: Response, next: NextFuncti
 
     // Coverage from engine context (same source as scheduling)
     const ctx = await loadSchedContext(year, month);
-    const entries = roster ? await DailyRosterEntry.find({ roster: roster._id }).lean() : [];
+    const allEntries = roster ? await DailyRosterEntry.find({ roster: roster._id }).lean() : [];
     const { totalDemandUnits, filledDemandUnits, coveragePct } = summarizeCoverage(
-      assessCoverage(ctx, entries.map(engineEntryFromDoc))
+      assessCoverage(ctx, allEntries.map(engineEntryFromDoc))
+        .filter(({ demand }) => !isLead || brandIds.has(demand.brandId))
     );
+    const entries = isLead ? allEntries.filter((entry) => memberIds.has(String(entry.employee))) : allEntries;
     let workingEntries = 0;
     let weeklyOffEntries = 0;
     let leaveEntries = 0;
@@ -68,7 +78,7 @@ export async function getDashboard(req: Request, res: Response, next: NextFuncti
 
     if (roster) {
       const today = now.toISOString().slice(0, 10);
-      const loadMap = new Map<string, { units: number; days: number }>();
+      const loadMap = new Map<string, { units: number; days: Set<string> }>();
 
       const working = entries.filter((e) => e.status === 'working');
       workingEntries = working.length;
@@ -82,28 +92,38 @@ export async function getDashboard(req: Request, res: Response, next: NextFuncti
 
       for (const e of working) {
         const key = String(e.employee);
-        const cur = loadMap.get(key) ?? { units: 0, days: 0 };
+        const cur = loadMap.get(key) ?? { units: 0, days: new Set<string>() };
         cur.units += (e.allocations ?? []).reduce((s, a) => s + (a.workloadUnits || 0), 0);
-        cur.days += 1;
+        cur.days.add(e.date);
         loadMap.set(key, cur);
       }
       workloadByEmployee = [...loadMap.entries()].map(([employeeId, v]) => ({
         employeeId,
-        ...v,
+        units: v.units,
+        days: v.days.size,
       }));
 
     }
 
-    const [blocking, warning, recentVersions, employees] = await Promise.all([
+    const conflictScope = isLead ? {
+      $or: [
+        { pod: leadPod, employee: { $ne: null } },
+        { employee: { $in: [...memberIds] } },
+        { brand: { $in: [...brandIds] } },
+      ],
+    } : {};
+    const [blocking, warning, recentVersions] = await Promise.all([
       SchedulingConflict.countDocuments({
         roster: roster?._id,
         severity: 'blocking',
         resolved: false,
+        ...conflictScope,
       }),
       SchedulingConflict.countDocuments({
         roster: roster?._id,
         severity: 'warning',
         resolved: false,
+        ...conflictScope,
       }),
       req.user?.role === 'operationsManager'
         ? (await import('../models/Audit.js')).AuditLog.find({ entity: { $in: ['MonthlyRoster', 'DailyRosterEntry'] } })
@@ -111,7 +131,6 @@ export async function getDashboard(req: Request, res: Response, next: NextFuncti
             .limit(8)
             .lean()
         : [],
-      Employee.find({ status: 'active', ...await visibleEmployees(req.user) }).select('empCode name pod dailyCapacity').populate('pod', 'code name').lean(),
     ]);
 
     const empById = new Map(employees.map((e) => [String(e._id), e]));
@@ -134,8 +153,8 @@ export async function getDashboard(req: Request, res: Response, next: NextFuncti
 
     ok(res, {
       totals: {
-        activeEmployees,
-        activeBrands,
+        activeEmployees: employees.length,
+        activeBrands: visibleBrands.length,
         activePods,
         pendingLeaves,
         employeesOnLeave: new Set(employeesOnLeaveTodayList).size || employeesOnLeaveToday,
