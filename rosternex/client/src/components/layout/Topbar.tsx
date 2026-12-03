@@ -1,18 +1,12 @@
 import { useQuery } from '@tanstack/react-query';
 import { Bell, Moon, Sun, Menu } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import { apiWithMeta } from '../../lib/api';
+import { notificationsQuery } from '../../lib/notifications';
 import { useState } from 'react';
 
 export function Topbar({ onMenu }: { onMenu?: () => void }) {
-  const { data } = useQuery({
-    queryKey: ['notifications'],
-    queryFn: () =>
-      apiWithMeta<unknown[]>('/notifications').catch(() => ({ data: [] as unknown[], meta: {} })),
-    refetchInterval: 60_000,
-  });
-  const meta = (data?.meta ?? {}) as { unread?: number };
-  const unread = Number(meta.unread ?? 0);
+  const { data } = useQuery(notificationsQuery);
+  const unread = data?.unread ?? 0;
 
   const [dark, setDark] = useState(() => localStorage.getItem('rosternex_theme') === 'dark');
 

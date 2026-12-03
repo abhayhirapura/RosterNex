@@ -25,6 +25,7 @@ import {
   listCompOffs,
   listLeaves,
   listNotifications,
+  markNotificationRead,
   markNotificationsRead,
 } from '../controllers/leaveController.js';
 import { getDashboard } from '../controllers/dashboardController.js';
@@ -86,6 +87,7 @@ router.post('/comp-offs/:id/decision', requireManagerOrLead, decideCompOff);
 /* Notifications */
 router.get('/notifications', listNotifications);
 router.post('/notifications/read', markNotificationsRead);
+router.post('/notifications/:id/read', markNotificationRead);
 
 /* Rosters */
 router.get('/rosters', rosterCtrl.listRosters);

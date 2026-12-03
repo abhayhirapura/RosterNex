@@ -1,6 +1,7 @@
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import type { ReactNode } from 'react';
 import { useAuth } from './lib/auth';
+import { ErrorBoundary } from './components/ui/ErrorBoundary';
 import { AppShell } from './components/layout/AppShell';
 import { LoginPage } from './pages/LoginPage';
 import { DashboardPage } from './pages/DashboardPage';
@@ -55,6 +56,7 @@ function RoleGuard({ children }: { children: ReactNode }) {
 }
 
 export default function App() {
+  const location = useLocation();
   return (
     <Routes>
       <Route path="/login" element={<LoginPage />} />
@@ -64,23 +66,25 @@ export default function App() {
           <RequireAuth>
             <RoleGuard>
               <AppShell>
-                <Routes>
-                  <Route path="/" element={<DashboardPage />} />
-                  <Route path="/employee-dashboard" element={<EmployeeDashboardPage />} />
-                  <Route path="/employees" element={<EmployeesPage />} />
-                  <Route path="/brands" element={<BrandsPage />} />
-                  <Route path="/processes" element={<ProcessesPage />} />
-                  <Route path="/pods" element={<PodsPage />} />
-                  <Route path="/assignments" element={<AssignmentsPage />} />
-                  <Route path="/leaves" element={<LeavesPage />} />
-                  <Route path="/roster/:view" element={<RosterPage />} />
-                  <Route path="/my-roster" element={<RosterPage />} />
-                  <Route path="/conflicts" element={<ConflictCenterPage />} />
-                  <Route path="/settings" element={<SettingsPage />} />
-                  <Route path="/notifications" element={<NotificationsPage />} />
-                  <Route path="/audit" element={<AuditPage />} />
-                  <Route path="*" element={<Navigate to="/" replace />} />
-                </Routes>
+                <ErrorBoundary key={location.pathname} page>
+                  <Routes>
+                    <Route path="/" element={<DashboardPage />} />
+                    <Route path="/employee-dashboard" element={<EmployeeDashboardPage />} />
+                    <Route path="/employees" element={<EmployeesPage />} />
+                    <Route path="/brands" element={<BrandsPage />} />
+                    <Route path="/processes" element={<ProcessesPage />} />
+                    <Route path="/pods" element={<PodsPage />} />
+                    <Route path="/assignments" element={<AssignmentsPage />} />
+                    <Route path="/leaves" element={<LeavesPage />} />
+                    <Route path="/roster/:view" element={<RosterPage />} />
+                    <Route path="/my-roster" element={<RosterPage />} />
+                    <Route path="/conflicts" element={<ConflictCenterPage />} />
+                    <Route path="/settings" element={<SettingsPage />} />
+                    <Route path="/notifications" element={<NotificationsPage />} />
+                    <Route path="/audit" element={<AuditPage />} />
+                    <Route path="*" element={<Navigate to="/" replace />} />
+                  </Routes>
+                </ErrorBoundary>
               </AppShell>
             </RoleGuard>
           </RequireAuth>

@@ -234,3 +234,17 @@ export async function markNotificationsRead(req: Request, res: Response, next: N
     next(e);
   }
 }
+
+export async function markNotificationRead(req: Request, res: Response, next: NextFunction) {
+  try {
+    const notification = await Notification.findOneAndUpdate(
+      { _id: req.params.id, user: req.user!.id },
+      { $set: { read: true } },
+      { new: true },
+    );
+    if (!notification) throw AppError.notFound('Notification not found');
+    ok(res, { read: notification.read });
+  } catch (error) {
+    next(error);
+  }
+}

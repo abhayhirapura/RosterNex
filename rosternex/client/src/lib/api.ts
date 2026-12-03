@@ -28,6 +28,13 @@ interface RequestOptions {
 }
 
 export async function api<T = unknown>(path: string, options: RequestOptions = {}): Promise<T> {
+  return (await apiWithMeta<T>(path, options)).data;
+}
+
+export async function apiWithMeta<T = unknown>(
+  path: string,
+  options: RequestOptions = {}
+): Promise<{ data: T; meta?: Record<string, unknown> }> {
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
   const token = getToken();
   if (token) headers.Authorization = `Bearer ${token}`;
@@ -54,34 +61,13 @@ export async function api<T = unknown>(path: string, options: RequestOptions = {
     json = null;
   }
 
-  const payload = json as { success?: boolean; data?: T; error?: { code: string; message: string; details?: unknown }; meta?: Record<string, unknown> };
+  const payload = json as { success?: boolean; data?: T; meta?: Record<string, unknown>; error?: { code: string; message: string; details?: unknown } };
   if (!res.ok || payload?.success === false) {
     const err = payload?.error;
     throw new ApiError(res.status, err?.code || 'ERROR', err?.message || `Request failed (${res.status})`, err?.details);
   }
-  return payload.data as T;
-}
-
-export async function apiWithMeta<T = unknown>(
-  path: string,
-  options: RequestOptions = {}
-): Promise<{ data: T; meta?: Record<string, unknown> }> {
-  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-  const token = getToken();
-  if (token) headers.Authorization = `Bearer ${token}`;
-  const res = await fetch(`${API_BASE}${path}`, {
-    method: options.method || 'GET',
-    headers,
-    body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
-  });
-  const payload = (await res.json()) as {
-    success?: boolean;
-    data?: T;
-    meta?: Record<string, unknown>;
-    error?: { code: string; message: string; details?: unknown };
-  };
-  if (!res.ok || payload.success === false) {
-    throw new ApiError(res.status, payload.error?.code || 'ERROR', payload.error?.message || 'Request failed', payload.error?.details);
+  if (!payload || !Object.hasOwn(payload, 'data')) {
+    throw new ApiError(res.status, 'INVALID_RESPONSE', 'The server returned an unexpected response.');
   }
   return { data: payload.data as T, meta: payload.meta };
 }

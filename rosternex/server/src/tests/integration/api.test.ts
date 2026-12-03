@@ -283,6 +283,14 @@ describe('leave workflow', () => {
     expect(notifications.body.data).toEqual(expect.arrayContaining([
       expect.objectContaining({ title: 'Leave approved', link: '/leaves', body: expect.stringContaining('2031-02-10') }),
     ]));
+    const notice = notifications.body.data.find((item: { body: string }) => item.body.includes('2031-02-10'));
+    const noticePath = `/api/notifications/${notice._id}/read`;
+    expect((await request(app).post(noticePath).set(manager)).status).toBe(404);
+    expect((await request(app).post(noticePath)).status).toBe(401);
+    expect((await request(app).post(noticePath).set(employee)).body.data.read).toBe(true);
+    const refreshed = await request(app).get('/api/notifications').set(employee);
+    expect(refreshed.body.meta.unread).toBe(notifications.body.meta.unread - 1);
+
   });
 
   it('approves the pending leave request', async () => {
