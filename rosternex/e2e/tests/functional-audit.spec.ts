@@ -17,10 +17,12 @@ test.afterEach(({ page }) => {
 });
 
 async function signIn(page: Page, role = 'manager') {
-  await page.goto('/login');
+  await page.goto('/login', { waitUntil: 'domcontentloaded' });
   await page.getByLabel('Email').fill(`${role}@rosternex.demo`);
   await page.getByLabel('Password').fill(process.env.ROSTERNEX_DEMO_PASSWORD || 'Demo@12345');
+  const login = page.waitForResponse((response) => response.url().endsWith('/api/auth/login') && response.request().method() === 'POST');
   await page.getByRole('button', { name: 'Sign in' }).click();
+  expect((await login).status(), 'login response').toBe(200);
   await expect(page).not.toHaveURL(/\/login/);
 }
 
@@ -86,7 +88,7 @@ async function checkDecemberCoverage(page: Page, baseURL: string | undefined) {
 
 test('SPA links preserve December warnings and the February staffing conflict', async ({ page, baseURL }) => {
   await signIn(page);
-  await page.goto('/roster/company?y=2026&m=12');
+  await page.goto('/roster/company?y=2026&m=12', { waitUntil: 'domcontentloaded' });
   if (baseURL && ['127.0.0.1', 'localhost'].includes(new URL(baseURL).hostname)) {
     const generated = page.waitForResponse((response) => response.url().endsWith('/rosters/generate') && response.request().method() === 'POST');
     await page.getByRole('button', { name: 'Generate', exact: true }).click();
@@ -117,7 +119,9 @@ test('browser repairs an approved leave conflict in an isolated roster period', 
   expect(year).toBeGreaterThanOrEqual(2028);
   expect(month).toBeGreaterThanOrEqual(1);
   expect(month).toBeLessThanOrEqual(12);
-  const rosterPath = `/roster/company?y=${year}&m=${month}`;
+  const openRoster = () => page.goto(`/roster/company?y=${year}&m=${month}`, {
+    waitUntil: 'domcontentloaded', timeout: 60_000,
+  });
   await signIn(page);
   const api = process.env.ROSTERNEX_AUDIT_API || new URL('/api', baseURL).href;
   const token = await page.evaluate(() => localStorage.getItem('rosternex_token'));
@@ -126,7 +130,7 @@ test('browser repairs an approved leave conflict in an isolated roster period', 
   expect(list.ok()).toBe(true);
   expect((await list.json()).data.some((roster: { year: number; month: number }) => roster.year === year && roster.month === month)).toBe(false);
 
-  await page.goto(rosterPath);
+  await openRoster();
   const preflight = await page.request.get(`${api}/rosters/by-month?year=${year}&month=${month}`, { headers });
   expect(preflight.ok()).toBe(true);
   const empty = (await preflight.json()).data;
@@ -138,7 +142,11 @@ test('browser repairs an approved leave conflict in an isolated roster period', 
   expect((await generation).status()).toBe(201);
   await expect(page.getByText(/100% coverage · 0 blocking/)).toBeVisible();
   const dataPath = `${api}/rosters/by-month?year=${year}&month=${month}`;
-  const readRoster = async () => (await (await page.request.get(dataPath, { headers })).json()).data;
+  const readRoster = async () => {
+    const response = await page.request.get(dataPath, { headers });
+    expect(response.status(), 'read persisted roster').toBe(200);
+    return (await response.json()).data;
+  };
   const roster = await readRoster();
   expect(roster.entries.length).toBeGreaterThan(800);
   const employees = (await (await page.request.get(`${api}/employees?limit=200`, { headers })).json()).data;
@@ -162,13 +170,14 @@ test('browser repairs an approved leave conflict in an isolated roster period', 
   const name = employee.name as string;
   const date = entry.date as string;
   const reason = `Browser functional audit ${year}-${month}`;
+  console.log(`Demo allocation: ${employee.empCode} · ${name} · ${date} · ${entry.shiftCode}`);
   const cell = () => page.locator('td[title]').filter({ has: page.getByText(entry.shiftCode, { exact: true }) })
     .and(page.locator(`td[title^="${name} · ${date}"]`));
   await cell().click();
   await page.getByRole('checkbox', { name: 'Unlocked' }).check();
   await page.getByRole('button', { name: 'Save changes' }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
-  await page.reload();
+  await page.reload({ waitUntil: 'domcontentloaded' });
   await cell().click();
   await expect(page.getByRole('checkbox', { name: 'Locked', exact: true })).toBeChecked();
   await page.getByRole('checkbox', { name: 'Locked', exact: true }).uncheck();
@@ -188,10 +197,10 @@ test('browser repairs an approved leave conflict in an isolated roster period', 
   await leave.getByRole('button', { name: 'Approve' }).click();
   await form.getByRole('button', { name: 'Confirm' }).click();
   await expect(leave.getByText('approved', { exact: true })).toBeVisible();
-  await page.reload();
+  await page.reload({ waitUntil: 'domcontentloaded' });
   await expect(leave.getByText('approved', { exact: true })).toBeVisible();
 
-  await page.goto(rosterPath);
+  await openRoster();
   expect((await readRoster()).roster.metrics.coveragePct).toBeLessThan(100);
   await decision(page, 'Submit for review');
   await expect(page.getByText('underReview', { exact: true })).toBeVisible();
@@ -214,7 +223,7 @@ test('browser repairs an approved leave conflict in an isolated roster period', 
   await form.getByRole('button', { name: 'Apply', exact: true }).first().click();
   await form.getByRole('button', { name: 'Apply backup', exact: true }).click();
   await expect(page.getByText('Backup applied', { exact: true })).toBeVisible();
-  await page.goto(rosterPath);
+  await openRoster();
   await expect(page.getByText(/100% coverage · 0 blocking/)).toBeVisible();
   await decision(page, 'Submit for review');
   await expect(page.getByText('underReview', { exact: true })).toBeVisible();
@@ -222,7 +231,7 @@ test('browser repairs an approved leave conflict in an isolated roster period', 
   await expect(page.getByText('approved', { exact: true })).toBeVisible();
   await decision(page, 'Publish');
   await expect(page.getByText('published', { exact: true })).toBeVisible();
-  await page.reload();
+  await page.reload({ waitUntil: 'domcontentloaded' });
   await expect(page.getByText('published', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Versions', exact: true }).click();
   await expect(form).toBeVisible();
@@ -237,14 +246,14 @@ test('pod lead can reload their dashboard, inspect permitted pages, and sign out
   await signIn(page, 'lead.cx');
   await expect(page.getByRole('heading', { name: 'Dashboard' })).toBeVisible();
   await expect(page.getByRole('link', { name: 'View full audit log' })).toHaveCount(0);
-  await page.reload();
+  await page.reload({ waitUntil: 'domcontentloaded' });
   await expect(page.getByRole('heading', { name: 'Dashboard' })).toBeVisible();
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(overflow).toBeLessThanOrEqual(2);
   await page.getByRole('button', { name: 'Open navigation' }).click();
   await page.getByRole('button', { name: 'Sign out' }).click();
   await expect(page).toHaveURL(/\/login/);
-  await page.goto('/settings');
+  await page.goto('/settings', { waitUntil: 'domcontentloaded' });
   await expect(page).toHaveURL(/\/login/);
 });
 
@@ -264,7 +273,7 @@ test('employee can open their dashboard and cancel a pending leave after refresh
   await dialog.getByRole('button', { name: 'Submit', exact: true }).click();
   const row = page.getByRole('row').filter({ hasText: 'Employee cancellation audit' });
   await expect(row.getByText('pending', { exact: true })).toBeVisible();
-  await page.reload();
+  await page.reload({ waitUntil: 'domcontentloaded' });
   await row.getByRole('button', { name: 'Cancel request' }).click();
   await dialog.getByRole('button', { name: 'Confirm' }).click();
   await expect(row.getByText('cancelled', { exact: true })).toBeVisible();
@@ -297,7 +306,7 @@ test('manager creates a pod and persists an employee allocation and capacity edi
   await dialog.getByLabel('Status').selectOption('inactive');
   await dialog.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(row.getByText('inactive')).toBeVisible();
-  await page.reload();
+  await page.reload({ waitUntil: 'domcontentloaded' });
   await search.fill('AUDIT-EMP');
   await row.getByRole('button', { name: 'Edit' }).click();
   await expect(dialog.getByLabel('Daily capacity (units)')).toHaveValue('2.5');
@@ -328,7 +337,7 @@ test('manager saves a brand calendar with its pod and configures process coverag
   await dialog.getByLabel('Rule minimum staffing').fill('2');
   await dialog.getByLabel('Calendar override').selectOption('C');
   await dialog.getByRole('button', { name: 'Save coverage rule' }).click();
-  await page.reload();
+  await page.reload({ waitUntil: 'domcontentloaded' });
   await page.getByRole('cell', { name: 'Audit calendar brand' }).click();
   const rule = dialog.getByRole('row').filter({ hasText: 'Audit response process' });
   await expect(rule.getByRole('cell', { name: '2', exact: true })).toBeVisible();
@@ -350,7 +359,7 @@ test('manager requests and approves comp-off and rejection persists after reload
   await leave.getByRole('button', { name: 'Reject' }).click();
   await dialog.getByRole('button', { name: 'Confirm' }).click();
   await expect(leave.getByText('rejected', { exact: true })).toBeVisible();
-  await page.reload();
+  await page.reload({ waitUntil: 'domcontentloaded' });
   await expect(leave.getByText('rejected', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Comp-offs' }).click();
   await page.getByLabel('Employee').selectOption({ index: 1 });
@@ -360,7 +369,7 @@ test('manager requests and approves comp-off and rejection persists after reload
   const comp = page.getByRole('row').filter({ hasText: 'Audit comp-off approval' });
   await comp.getByRole('button', { name: 'Approve' }).click();
   await expect(comp.getByText('approved', { exact: true })).toBeVisible();
-  await page.reload();
+  await page.reload({ waitUntil: 'domcontentloaded' });
   await page.getByRole('button', { name: 'Comp-offs' }).click();
   await expect(comp.getByText('approved', { exact: true })).toBeVisible();
 });
@@ -379,7 +388,7 @@ test('manager creates and filters persisted primary and backup assignments', asy
     await dialog.getByRole('button', { name: 'Create', exact: true }).click();
     const row = page.getByRole('row').filter({ hasText: date });
     await expect(row.getByText(type, { exact: true })).toBeVisible();
-    await page.reload();
+    await page.reload({ waitUntil: 'domcontentloaded' });
     await page.getByLabel('Assignment type').selectOption(type);
     await expect(row.getByText(type, { exact: true })).toBeVisible();
     await expect(row.getByRole('button', { name: 'Delete assignment' })).toHaveCount(0);
@@ -428,7 +437,7 @@ test('manager creates operating settings and persists a weekday availability cha
   const label = await weekday.getAttribute('aria-label');
   await weekday.click();
   await expect(page.getByText('Availability updated', { exact: true })).toBeVisible();
-  await page.reload();
+  await page.reload({ waitUntil: 'domcontentloaded' });
   await page.getByRole('button', { name: 'Availability', exact: true }).click();
   const saved = page.getByRole('checkbox', { name: label!, exact: true });
   if (before) await expect(saved).not.toBeChecked();

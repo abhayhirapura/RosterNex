@@ -13,6 +13,8 @@ const env = {
   MONGODB_URI: database.getUri('rosternex-audit'),
   JWT_SECRET: randomBytes(32).toString('hex'),
   PORT: String(apiPort),
+  RATE_LIMIT_MAX: '3000',
+  AUTH_RATE_LIMIT_MAX: '60',
   CORS_ORIGINS: baseURL,
   VITE_API_PROXY: `http://127.0.0.1:${apiPort}`,
   VITE_API_URL: '/api',

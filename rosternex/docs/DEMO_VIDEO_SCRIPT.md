@@ -19,3 +19,7 @@ Target runtime is 4 minutes 30 seconds. Use an isolated, seeded local instance f
 - Check that the public homepage and API health load before recording. Allow time for Render to wake up.
 - Keep browser tabs with environment settings, tokens, and Atlas connection information out of the recording.
 - Verify playback, audio, duration, and reviewer access after uploading. Add the recording link and LinkedIn profile to the submission draft.
+
+## Browser rehearsal
+
+Use [the full functional audit](FULL_FUNCTIONAL_AUDIT.md) for the resettable workspace and exact steps from generation through leave approval, repair, publication, and export. Start the local workspace with `node scripts/audit-local.mjs --serve` to rehearse without changing the public showcase.

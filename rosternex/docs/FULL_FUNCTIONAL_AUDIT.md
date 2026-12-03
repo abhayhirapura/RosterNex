@@ -86,6 +86,40 @@ The original assessment asks for a working rostering application and a demonstra
 | 7–9 · Deploy app with source, setup and approach | Repository and live URLs document the deployment and setup; README contains the eight answers | PASS |
 | 7–9 · Reviewer-accessible candidate recording and LinkedIn URL | Script and draft exist. Recording and candidate profile link are pending | BLOCKED |
 
+### Detailed checks from sections 3A–3F and optional section 6
+
+| Requirement | Evidence or limit | Status |
+|---|---|---|
+| At least 30 employees | API sample counts report 30 active employees; other inactive records are retained | PASS |
+| Multiple brands, pods, processes and team leads | Seeded management pages and role dashboard expose real records; pod lead scoped counts are integration tested | PASS |
+| Different process responsibilities and multi-brand workers | Individual allocations are persisted. The browser suite did not explicitly trace one multi-brand worker's full schedule across all views | NOT TESTED |
+| Single-resource and multi-resource sample mix | Production API smoke counts twenty brands with one primary and five with two or three; February exposes a multi-staff demand | PASS |
+| 365-day, holiday-only closure, and Sunday-plus-holiday closure | Calendar A, B and C tests exercise distinct policies; December staffing recount includes Sundays and holidays | PASS |
+| Different coverage rules for different processes within a brand | Saved per-process rules with calendar override and minimum are verified on reload | PASS |
+| Date-specific staffing | February 14's increased minimum is visible in the actual conflict dialog | PASS |
+| Different weekly-off patterns within one brand | Calendar and engine regressions cover weekly offs; two real employees on the same brand were not independently traced day by day | NOT TESTED |
+| Monthly generation using brand/process schedules and staffing minima | December browser generation and independent recount over persisted rules | PASS |
+| Employee assignments and availability | Creation/filtering and weekday persistence work. Broad eligibility is covered by engine tests; the exact weekday UI change was not followed by a generation comparison | PASS |
+| Planned leave and approved comp-offs | Leave and comp-off mutations persist. Leave visibly affects coverage; newly approved comp-off impact was not independently traced in the browser | PASS |
+| Preferences | December warnings are visible after client-side navigation and severity selection | PASS |
+| No assigned worker or no eligible backup | SonicBeat shortage remains and the browser reports no eligible alternative | PASS |
+| Incompatible shifts | Unit regression detects overlap; contextual browser editing of simultaneous shifts remains unverified | PASS |
+| Leave or weekly off conflicting with coverage | Actual browser leave decision creates and preserves a gap after refresh; weekly-off conflict is covered at server level | PASS |
+| Insufficient staff on a given day | Browser displays required four and actual two | PASS |
+| Changes creating gaps on multiple brands at once | Browser repair was exercised on one demand; no complete multi-brand cascade exercise | NOT TESTED |
+| Preference and rule violations | Browser preference warnings and server validation tests | PASS |
+| Company, pod, brand, process, employee views | Each route and its associated filter load in Chromium | PASS |
+| Manual edits and validation | Browser saves leave status and removes an allocation, verifies 409 on invalid approval, then applies a backup | PASS |
+| Post-generation change demonstrated | Browser performs the application workflow with persisted records; candidate recording is still pending | PASS |
+| Optional fair weekly offs | Deterministic scheduling preferences have tests; roster-level fairness statistics were not separately audited | NOT TESTED |
+| Optional automatic regeneration after changes | Leave triggers revalidation. Full automatic regeneration is absent | FAIL |
+| Optional alternative-plan comparison | There is no side-by-side plan comparison screen | FAIL |
+| Optional lead/manager approval workflow | Role guards retain distinct permissions; manager workflow passed in Chromium | PASS |
+| Optional notifications when a published roster changes | Leave approval notifications exist; published-roster change notifications were not verified | NOT TESTED |
+| Optional export | Browser completes a CSV download; Excel and Google Sheets integrations are absent | PASS |
+| Optional AI conflict explanation | Reason strings are generated from actual rules; there is no AI explanation service | FAIL |
+| Optional dynamic brand, pod and process creation | Browser creates each and verifies persistence | PASS |
+
 ## Disposable workspace and demo recording
 
 Run `node scripts/audit-local.mjs --serve` from the project directory. The command starts the same frontend and API against a separately seeded, disposable MongoDB. It prints the loopback URL. Stop the command when the session ends. This is the resettable reviewer workspace for reference-data writes and the seeded months. A production audit period isolates roster and leave dates. It is still within the shared deployment and is visible to other authorized demo users.
@@ -97,4 +131,24 @@ Run `node scripts/audit-local.mjs --serve` from the project directory. The comma
 5. Return to Company-wide Roster. Confirm full coverage and zero blocking conflicts. Submit for review, approve, publish, refresh, open Versions, and export the CSV.
 6. Sign in as pod lead and employee in fresh sessions and show their permitted dashboards and scoped rosters. Keep browser developer tools, credentials and connection settings out of the recording.
 
-For a repeatable browser recording rehearsal, run `node scripts/audit-local.mjs functional-audit.spec.ts`. The browser spec chooses a saved working allocation whose backup can be recommended in the current fixture.
+For a repeatable browser recording rehearsal, run `node scripts/audit-local.mjs functional-audit.spec.ts`. The browser spec prints the employee, date and shift it used. Restart the disposable workspace after the rehearsal to replay those same inputs in the recording.
+
+## Regression results
+
+| Check | Result |
+|---|---|
+| Unit tests | 64 passed |
+| API integration tests with disposable MongoDB | 33 passed |
+| Full local Chromium audit | 30 passed |
+| TypeScript, lint, and production builds | Passed |
+
+The Chromium audit watches for browser exceptions and API 5xx responses. Write tests assert resulting UI state or a specific API response, and reopen selected records after refreshing. They do not infer successful persistence from a toast alone.
+
+## Production verification
+
+- Render deployed `7acabb1` to the original API service. Vercel deployed the frontend from `42f8cab` to the existing production alias.
+- The live API smoke passed 66 checks. The health endpoint reported a connected database. Authenticated reads verified 30 active employees, 25 brands, five pods, all three calendar types, the primary staffing mix, and role scopes. Public account provisioning and shared assignment deletion stayed forbidden.
+- The deployed browser smoke passed 21 checks across all three demo logins. It exercised all five roster views, warning filters, audit, download and mobile navigation.
+- The extended browser suite independently recounted December and reproduced February's shortage on the final deployment without regenerating those showcase months.
+- The full production browser rehearsal passed in August 2028. The selected working allocation was Aarav Sharma (`EMP001`), August 9, `GEN`. The browser generated, locked and unlocked, approved leave, saw coverage fall, verified approval was blocked, removed the invalid allocation, applied a recommended backup, regained 100% coverage, published, refreshed, opened history and downloaded CSV. The rehearsal roster and its leave record remain in that period. No seeded reference data was deleted.
+- The first production rehearsal encountered a Chromium navigation timeout before creating the August roster. The rerun waited for the document to load and for actual UI elements, then completed successfully.

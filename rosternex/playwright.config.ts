@@ -23,6 +23,7 @@ export default defineConfig({
   webServer: process.env.E2E_EXTERNAL_SERVERS ? undefined : [
     {
       command: 'npm run dev -w server',
+      env: { RATE_LIMIT_MAX: '3000', AUTH_RATE_LIMIT_MAX: '60' },
       url: 'http://localhost:4000/api/health',
       reuseExistingServer: true,
       timeout: 120_000,
