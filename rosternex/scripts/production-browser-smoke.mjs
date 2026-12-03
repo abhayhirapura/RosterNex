@@ -42,11 +42,24 @@ try {
   await page.getByRole('heading', { name: /company-wise roster/i }).waitFor({ timeout: 30000 });
   await page.getByText('GEN').first().waitFor({ timeout: 45000 });
   check('company roster loads working entries', true);
-  check('roster shows Working / day', await page.getByText(/Working \/ day/).first().isVisible());
+  await page.getByText(/Working \/ day/).first().waitFor({ timeout: 30000 });
+  check('roster shows Working / day', true);
 
-  await page.goto(`${BASE}/conflicts?year=2026&month=12`, { waitUntil: 'domcontentloaded' });
+  for (const [view, label] of [['pod', 'Pod'], ['brand', 'Brand'], ['process', 'Process'], ['employee', 'Employee']]) {
+    await page.goto(`${BASE}/roster/${view}?y=2026&m=12`);
+    await page.getByRole('heading', { name: new RegExp(`${view}-wise roster`, 'i') }).waitFor();
+    const filter = page.getByLabel(label, { exact: true });
+    await filter.locator('option').nth(1).waitFor({ state: 'attached' });
+    await filter.selectOption({ index: view === 'employee' ? 1 : 0 });
+    await page.getByRole('columnheader', { name: 'Employee' }).waitFor();
+    check(`${view} roster displays filtered rows`, await page.getByRole('row').count() > 1);
+  }
+
+  await page.goto(`${BASE}/conflicts`, { waitUntil: 'domcontentloaded' });
   await page.getByRole('heading', { name: 'Conflict center' }).waitFor({ timeout: 30000 });
   check('conflict center loads', true);
+  await page.getByRole('combobox').filter({ has: page.getByRole('option', { name: 'December' }) }).selectOption('12');
+  await page.getByRole('combobox').filter({ has: page.getByRole('option', { name: '2026' }) }).selectOption('2026');
   await page.getByLabel('Severity').selectOption('warning');
   await page
     .locator('span')
@@ -100,7 +113,7 @@ for (const [email, url] of [['lead.cx@rosternex.demo', '/roster/company'], ['emp
   const rolePage = await roleContext.newPage();
   try {
     await login(rolePage, email);
-    await rolePage.goto(`${BASE}/audit`);
+    await rolePage.goto(`${BASE}/audit`, { waitUntil: 'domcontentloaded', timeout: 60000 });
     await rolePage.waitForURL((location) => location.pathname === url);
     await rolePage.getByRole('heading', { name: /roster/i }).first().waitFor();
     check(`${email} signs in and is redirected from Audit`, true);

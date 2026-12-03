@@ -52,6 +52,22 @@ describe('validateRoster', () => {
     expect(conflicts.some((c) => c.type === 'assignedOnLeave' && c.date === '2026-03-10')).toBe(true);
   });
 
+  it('does not count a scheduled employee on approved leave toward staffing', () => {
+    const ctx = makeCtx({
+      assignments: [asg({ id: 'A1', employeeId: 'E1', brandId: 'B1' })],
+      configs: [cfg({ id: 'C1', brandId: 'B1', processId: 'P1' })],
+      employees: [emp({ id: 'E1', skillIds: ['S1'] })],
+    });
+    const date = '2026-03-20';
+    const scheduled = generateRoster(ctx).entries;
+    ctx.leaves.push({ employeeId: 'E1', startDate: date, endDate: date, status: 'approved' });
+    const conflicts = validateRoster(ctx, scheduled);
+    expect(conflicts).toEqual(expect.arrayContaining([
+      expect.objectContaining({ date, type: 'assignedOnLeave' }),
+      expect.objectContaining({ date, type: 'zeroAvailableStaff', brandId: 'B1', actualStaffing: 0 }),
+    ]));
+  });
+
   it('detects assignment during approved comp-off', () => {
     const ctx = makeCtx({
       compOffs: [{ employeeId: 'E2', date: '2026-03-12', status: 'approved' }],

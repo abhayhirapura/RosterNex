@@ -28,9 +28,30 @@ function workloadOf(entry: EngineEntry): number {
   return entry.allocations.reduce((s, a) => s + a.workloadUnits, 0);
 }
 
+export function assessCoverage(ctx: SchedContext, entries: EngineEntry[]) {
+  const working = entries.filter((entry) => entry.status === 'working');
+  return buildDemands(ctx).map((demand) => {
+    const eligible = new Set(ctx.employees
+      .filter((employee) => checkEligibility(ctx, employee, demand).eligible)
+      .map((employee) => employee.id));
+    const coverers = working.filter((entry) =>
+      entry.date === demand.date && entry.shiftCode === demand.shiftCode && eligible.has(entry.employeeId) &&
+      entry.allocations.some((allocation) => allocation.brandId === demand.brandId && allocation.processId === demand.processId));
+    return { demand, actual: new Set(coverers.map((entry) => entry.employeeId)).size, eligibleCount: eligible.size };
+  });
+}
+
+export function summarizeCoverage(coverage: ReturnType<typeof assessCoverage>) {
+  const totalDemandUnits = coverage.reduce((sum, { demand }) => sum + demand.required, 0);
+  const filledDemandUnits = coverage.reduce((sum, { demand, actual }) => sum + Math.min(actual, demand.required), 0);
+  const coveragePct = totalDemandUnits === 0 ? 100 : Math.round((filledDemandUnits / totalDemandUnits) * 10000) / 100;
+  return { totalDemandUnits, filledDemandUnits, coveragePct };
+}
+
 export function validateRoster(
   ctx: SchedContext,
-  entries: EngineEntry[]
+  entries: EngineEntry[],
+  coverage = assessCoverage(ctx, entries),
 ): ValidationConflict[] {
   const conflicts: ValidationConflict[] = [];
   const empById = new Map(ctx.employees.map((e) => [e.id, e]));
@@ -39,17 +60,7 @@ export function validateRoster(
   const working = entries.filter((e) => e.status === 'working');
 
   // --- 1. Coverage demands ---
-  const demands = buildDemands(ctx);
-  for (const d of demands) {
-    const coverers = working.filter(
-      (e) =>
-        e.date === d.date &&
-        e.shiftCode === d.shiftCode &&
-        e.allocations.some((a) => a.brandId === d.brandId && a.processId === d.processId)
-    );
-    const actual = new Set(coverers.map((c) => c.employeeId)).size;
-    const eligibleCount = ctx.employees.filter((e) => checkEligibility(ctx, e, d).eligible).length;
-
+  for (const { demand: d, actual, eligibleCount } of coverage) {
     if (actual >= d.required) continue;
 
     if (actual === 0 && eligibleCount === 0) {

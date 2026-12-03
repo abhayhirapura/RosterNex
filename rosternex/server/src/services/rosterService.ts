@@ -7,7 +7,7 @@ import {
 } from '../models/index.js';
 import { loadSchedContext } from '../scheduling/context.js';
 import { generateRoster } from '../scheduling/engine.js';
-import { validateRoster } from '../scheduling/validation.js';
+import { assessCoverage, summarizeCoverage, validateRoster } from '../scheduling/validation.js';
 import { recommendBackups } from '../scheduling/backup.js';
 import type { EngineEntry, SchedContext, ValidationConflict } from '../scheduling/types.js';
 import { AppError } from '../utils/errors.js';
@@ -108,7 +108,10 @@ export async function generateRosterForMonth(
   const lockedEntries = existing.filter((e) => e.locked);
 
   const result = generateRoster(ctx, { existingEntries: lockedEntries });
-  const conflicts = validateRoster(ctx, result.entries);
+  const coverage = assessCoverage(ctx, result.entries);
+  const conflicts = validateRoster(ctx, result.entries, coverage);
+  const metrics = { ...result.metrics, ...summarizeCoverage(coverage) };
+  const gaps = coverage.filter(({ demand, actual }) => actual < demand.required).length;
 
   // Persist: remove non-locked entries, insert fresh set. Locked entries already
   // exist in the database (they were loaded from it) and are preserved verbatim, so
@@ -142,12 +145,12 @@ export async function generateRosterForMonth(
   roster.generatedBy = oid(user?.id);
   roster.metrics = {
     ...(roster.metrics ?? {}),
-    ...result.metrics,
+    ...metrics,
     blockingConflicts: blocking,
     warningConflicts: warning,
     algorithm: 'heuristic-greedy-v1',
   } as MonthlyRoster['metrics'];
-  roster.lastChangeSummary = `Regenerated roster: ${result.entries.length} entries, ${result.gaps.length} coverage gap(s).`;
+  roster.lastChangeSummary = `Regenerated roster: ${result.entries.length} entries, ${gaps} coverage gap(s).`;
   await roster.save();
 
   await recordVersion(roster._id.toString(), 'generated', user, roster.lastChangeSummary, {
@@ -162,9 +165,9 @@ export async function generateRosterForMonth(
 
   return {
     roster,
-    metrics: result.metrics as unknown as Record<string, number>,
+    metrics,
     conflictCount: { blocking, warning },
-    gaps: result.gaps.length,
+    gaps,
   };
 }
 
@@ -199,7 +202,7 @@ async function attachSuggestions(
     );
     await SchedulingConflict.updateOne(
       { roster: rosterId, conflictId: c.conflictId },
-      { $set: { suggestedBackups: candidates } }
+      { $set: { suggestedBackups: candidates.map(({ employeeId, score, reasons }) => ({ employee: employeeId, score, reasons })) } }
     );
   }
 }
@@ -214,14 +217,16 @@ export async function revalidateRoster(
   const ctx = await loadSchedContext(roster.year, roster.month);
   const entries = await loadEntries(rosterId);
   const before = await SchedulingConflict.countDocuments({ roster: rosterId });
-  const conflicts = validateRoster(ctx, entries);
+  const coverage = assessCoverage(ctx, entries);
+  const conflicts = validateRoster(ctx, entries, coverage);
   await persistConflicts(rosterId, conflicts);
   await attachSuggestions(rosterId, ctx, entries, conflicts);
 
   const blocking = conflicts.filter((c) => c.severity === 'blocking').length;
   const warning = conflicts.filter((c) => c.severity === 'warning').length;
   roster.metrics = {
-    ...(roster.metrics ?? {}),
+    ...roster.toObject().metrics,
+    ...summarizeCoverage(coverage),
     blockingConflicts: blocking,
     warningConflicts: warning,
     totalEntries: entries.length,
@@ -359,6 +364,19 @@ export async function applyBackup(
     (a) => String(a.brand) === input.brandId && String(a.process) === input.processId
   );
   if (already) throw AppError.conflict('Employee already covers this brand-process on this date.');
+  if (entry?.locked) throw AppError.conflict('This entry is locked. Unlock it before applying a backup.');
+
+  const ctx = await loadSchedContext(roster.year, roster.month);
+  const entries = await loadEntries(rosterId);
+  const gap = assessCoverage(ctx, entries).find(({ demand, actual }) =>
+    demand.date === input.date && demand.brandId === input.brandId &&
+    demand.processId === input.processId && demand.shiftCode === input.shiftCode && actual < demand.required);
+  if (!gap) throw AppError.conflict('There is no coverage gap for this assignment.');
+  const candidates = recommendBackups(ctx, gap.demand, entries, ctx.employees.length);
+  if (!candidates.some((candidate) => candidate.employeeId === input.employeeId)) {
+    throw AppError.conflict('The employee is no longer eligible to cover this requirement.');
+  }
+  const workloadUnits = ctx.processes.find((process) => process.id === input.processId)?.workloadUnits ?? 1;
 
   if (!entry) {
     entry = new DailyRosterEntry({
@@ -376,7 +394,7 @@ export async function applyBackup(
   entry.allocations.push({
     brand: input.brandId,
     process: input.processId,
-    workloadUnits: 1,
+    workloadUnits,
     asBackup: input.asBackup ?? true,
   } as never);
   entry.source = 'backup';

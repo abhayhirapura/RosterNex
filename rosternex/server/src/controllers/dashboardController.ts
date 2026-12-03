@@ -10,7 +10,8 @@ import {
   SchedulingConflict,
 } from '../models/index.js';
 import { loadSchedContext } from '../scheduling/context.js';
-import { buildDemands } from '../scheduling/calendar.js';
+import { assessCoverage, summarizeCoverage } from '../scheduling/validation.js';
+import { engineEntryFromDoc } from '../services/rosterService.js';
 import { ok } from '../utils/response.js';
 import { listMonthDates } from '../scheduling/dateUtils.js';
 import { visibleEmployees } from '../services/accessService.js';
@@ -55,10 +56,10 @@ export async function getDashboard(req: Request, res: Response, next: NextFuncti
 
     // Coverage from engine context (same source as scheduling)
     const ctx = await loadSchedContext(year, month);
-    const demands = buildDemands(ctx);
-    const totalDemandUnits = demands.reduce((s, d) => s + d.required, 0);
-
-    let filledDemandUnits = 0;
+    const entries = roster ? await DailyRosterEntry.find({ roster: roster._id }).lean() : [];
+    const { totalDemandUnits, filledDemandUnits, coveragePct } = summarizeCoverage(
+      assessCoverage(ctx, entries.map(engineEntryFromDoc))
+    );
     let workingEntries = 0;
     let weeklyOffEntries = 0;
     let leaveEntries = 0;
@@ -66,7 +67,6 @@ export async function getDashboard(req: Request, res: Response, next: NextFuncti
     let workloadByEmployee: { employeeId: string; units: number; days: number }[] = [];
 
     if (roster) {
-      const entries = await DailyRosterEntry.find({ roster: roster._id }).lean();
       const today = now.toISOString().slice(0, 10);
       const loadMap = new Map<string, { units: number; days: number }>();
 
@@ -92,26 +92,7 @@ export async function getDashboard(req: Request, res: Response, next: NextFuncti
         ...v,
       }));
 
-      // filled demand units: distinct employees covering each demand
-      for (const d of demands) {
-        const coverers = new Set(
-          working
-            .filter(
-              (e) =>
-                e.date === d.date &&
-                e.shiftCode === d.shiftCode &&
-                (e.allocations ?? []).some(
-                  (a) => String(a.brand) === d.brandId && String(a.process) === d.processId
-                )
-            )
-            .map((e) => String(e.employee))
-        );
-        filledDemandUnits += Math.min(coverers.size, d.required);
-      }
     }
-
-    const coveragePct =
-      totalDemandUnits === 0 ? 100 : Math.round((filledDemandUnits / totalDemandUnits) * 10000) / 100;
 
     const [blocking, warning, recentVersions, employees] = await Promise.all([
       SchedulingConflict.countDocuments({

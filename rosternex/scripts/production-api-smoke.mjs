@@ -300,8 +300,21 @@ if (writeMonth) {
   check('pod lead cannot reopen a published roster', (await status(lToken, 'draft')).status === 403);
   check('manager can reopen a published roster', (await status(mToken, 'draft')).status === 200);
 
-  const employeeEntry = fresh.json.data.entries.find((item) => item.employee === eUser.employeeId
+  const workingEntries = fresh.json.data.entries.filter((item) => item.employee === eUser.employeeId
     && item.status === 'working' && item.allocations.length);
+  let employeeEntry;
+  let target;
+  for (const candidate of workingEntries) {
+    const allocation = candidate.allocations[0];
+    const input = { date: candidate.date, brandId: allocation.brand, processId: allocation.process, shiftCode: candidate.shiftCode };
+    const recommend = await write(scopePath + `/recommend?year=${year}&month=${month}`, mToken, input);
+    if (recommend.status === 200 && recommend.json?.data?.length) {
+      employeeEntry = candidate;
+      target = input;
+      break;
+    }
+  }
+  if (!employeeEntry) throw new Error('No working employee shift with an eligible backup in the smoke month');
   const leaveInput = {
     employee: eUser.employeeId,
     startDate: employeeEntry.date,
@@ -317,9 +330,28 @@ if (writeMonth) {
   const changed = await req(monthPath, { token: mToken });
   check('leave approval revalidates the affected roster', changed.status === 200
     && changed.json?.data?.blockingConflicts > 0);
+  check('coverage excludes the employee on leave', changed.json?.data?.roster?.metrics?.coveragePct < 100);
+  const conflictsPath = scopePath + `/conflicts?severity=blocking&date=${employeeEntry.date}`;
+  const conflicts = await req(conflictsPath, { token: mToken });
+  const isTargetGap = (conflict) => conflict.brand?._id === target.brandId
+    && conflict.process?._id === target.processId && conflict.shiftCode === target.shiftCode;
+  const gap = conflicts.json?.data?.find(isTargetGap);
+  check('leave creates a coverage gap with persisted backup recommendations',
+    conflicts.status === 200 && gap?.actualStaffing < gap?.requiredStaffing
+    && gap?.suggestedBackups?.[0]?.employee && gap.suggestedBackups[0].reasons?.length > 0);
   check('manager can send the affected roster for review', (await status(mToken, 'underReview')).status === 200);
   check('blocking conflicts prevent approval', (await status(mToken, 'approved')).status === 409);
   check('isolated roster returns to draft', (await status(mToken, 'draft')).status === 200);
+  const removed = await write(`${scopePath}/entries/${employeeEntry._id}`, mToken,
+    { status: 'leave', allocations: [] }, 'PATCH');
+  check('manager removes the unavailable assignment', removed.status === 200);
+  const applied = await write(scopePath + '/backup', mToken,
+    { ...target, employeeId: gap?.suggestedBackups?.[0]?.employee });
+  check('manager applies the recommended backup', applied.status === 200);
+  const repaired = await req(conflictsPath, { token: mToken });
+  check('targeted backup resolves the coverage gap',
+    repaired.status === 200 && !repaired.json.data.some(isTargetGap));
+
 }
 
 console.log(`\nRESULT ${pass} passed, ${fail} failed`);

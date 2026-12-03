@@ -37,6 +37,9 @@ export function recommendBackups(
     const elig = checkEligibility(ctx, emp, demand);
     if (!elig.eligible) continue;
 
+    if (dayEntries.some((entry) => entry.employeeId === emp.id &&
+      entry.shiftCode === demand.shiftCode && entry.locked)) continue;
+
     const used = loadByEmp.get(emp.id) ?? 0;
     if (used + process.workloadUnits > emp.dailyCapacity + 1e-9) continue; // overloaded today
 
