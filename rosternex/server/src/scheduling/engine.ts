@@ -133,7 +133,9 @@ function canTake(
   if (day.off && day.off.locked) return { ok: false, reason: 'Locked off entry for this date' };
 
   for (const w of day.working) {
+    // Same shift + same brand-process would double-count toward one demand
     if (
+      w.shiftCode === demand.shiftCode &&
       w.allocations.some((a) => a.brandId === demand.brandId && a.processId === demand.processId)
     ) {
       return { ok: false, reason: 'already-assigned' };
