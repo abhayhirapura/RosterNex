@@ -24,7 +24,7 @@ Compared against the seven-page Datastraw assessment attached to the recruiter e
 | Blocking conflicts prevent approval/publish | ✅ | `transitionStatus` + tests |
 | Published rosters immutable | ✅ | Integration 409 test |
 | Version history, audit log, CSV export | ✅ | Integration and live Chromium download with bearer authentication |
-| Dashboard metrics | ✅ | E2E + dashboard API |
+| Dashboard metrics | ✅ | Integration suite reconciles every KPI, coverage, conflicts and workload with persisted December data; read-only production check matches 961 roster entries |
 | Notifications | ✅ | API + topbar badge |
 
 ## Roles (tested)
@@ -53,6 +53,7 @@ Compared against the seven-page Datastraw assessment attached to the recruiter e
 - Login payloads are validated by Zod. The production smoke verified malformed JSON returns **400**, oversized bodies return **413**, and public managers are blocked from protected actions with **403**.
 - Production startup **refuses** weak/default `JWT_SECRET` or missing `MONGODB_URI`.
 - `.env` files are gitignored; `.env.example` ships sanitised defaults.
+- The six deployment-time npm audit findings (2 critical, 2 high, 2 moderate) were resolved with explicit, non-forced upgrades to patched major versions where required; `npm audit` and `npm audit --omit=dev` both report **0 vulnerabilities**.
 
 ## UI / responsiveness
 
@@ -109,9 +110,22 @@ See [Testing](TESTING.md) for the live run results and [Deployment](DEPLOYMENT.m
 - [x] Live app, source, setup instructions, and demo accounts.
 - [x] [Demo video script and recording checklist](DEMO_VIDEO_SCRIPT.md).
 - [x] [Assessment answers](ASSESSMENT_ANSWERS.md) and [submission draft](SUBMISSION_DRAFT.md).
-- [ ] Record and upload the 3–5 minute walkthrough. Check reviewer access.
+- [ ] Record and upload the 3–5 minute walkthrough (script target: 4:30); rehearse write-heavy steps on the disposable local seed, verify playback/audio and reviewer access, then add its URL to the draft.
 - [ ] Add the candidate’s LinkedIn and demo video URLs to the draft.
 - [ ] Review the draft and send only after explicit approval. The recruiter email gives `talent@datastraw.in`, which completes the address abbreviated in the PDF.
+
+### Final handoff details
+
+| Item | Value / action |
+|---|---|
+| Live website | https://rosternex.vercel.app |
+| GitHub repository | https://github.com/abhayhirapura/RosterNex |
+| Operations manager | `manager@rosternex.demo` / `Demo@12345` |
+| Pod lead | `lead.cx@rosternex.demo` / `Demo@12345` |
+| Employee | `emp.cx@rosternex.demo` / `Demo@12345` |
+| Video requirement | 3–5 minutes; target 4:30. Upload to a reviewer-accessible host and insert the link in `docs/SUBMISSION_DRAFT.md`. |
+| Candidate LinkedIn | Candidate must provide the profile URL; draft placeholder remains. |
+| Submission | Manual review and send only after explicit approval; not submitted automatically. |
 
 ## Deployment readiness
 

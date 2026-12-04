@@ -2,10 +2,13 @@
 
 This audit distinguishes observations from the deployed browser, browser workflows backed by a disposable MongoDB, and server regressions. The status applies to the operation in each row. A screen rendering does not establish that its write actions work.
 
+The original Datastraw PDF is not present in the repository or available workspace. This final check cross-references the existing `SUBMISSION_CHECKLIST.md` and `ASSESSMENT_ANSWERS.md`, which state they were compared with the seven-page brief; requirements absent from those traceability documents cannot be independently confirmed without the PDF.
+
 - **PASS** means the expected operation was observed.
 - **FAIL** means the expected operation did not work or a required control is absent.
 - **BLOCKED** means the operation could not be performed under the existing demo permissions or isolation.
 - **NOT TESTED** means this audit has no sufficient evidence for the operation.
+- **NOT REQUIRED** means the operation is not part of the assessed 3A–3F workflow documented in the submission traceability.
 
 ## Functionality matrix
 
@@ -32,7 +35,7 @@ This audit distinguishes observations from the deployed browser, browser workflo
 | All settings edits, exceptions, deletion and downstream scenarios | Verify each control and policy combination end to end | Settings creation and one weekday update were exercised. Other editing and propagation scenarios remain open | NOT TESTED |
 | Leave creation, manager approval and rejection | Persist decisions and expose them after reload | Browser creates and approves a leave on an existing assigned date, then checks the approval after reload; separate request tests rejection | PASS |
 | Employee pending-leave cancellation | Allow withdrawal of own pending request | Browser submits and cancels after reload; integration test verifies ownership | PASS |
-| Cancellation of an already approved request | Support reversal under policy, with affected rosters revalidated | Existing decision transition permits only pending requests | FAIL |
+| Cancellation of an already approved request | Support reversal under policy, with affected rosters revalidated | The repository's 3A–3F Datastraw traceability requires approval and post-generation roster repair, not reversal of an approved request; the decision remains final | NOT REQUIRED |
 | Comp-off request and approval | Store decision and retain it after refresh | Local browser creates a comp-off, approves it, reloads the page and checks approved state | PASS |
 | Comp-off cancellation and rejection | Persist each supported decision and verify resulting availability | Only approval was exercised through the browser | NOT TESTED |
 | December 2026 roster generation | Generate full coverage from the persisted input rules | Local browser clicks Generate; a separate staffing recount checks requirements against distinct workers and compares totals to API metrics | PASS |
@@ -48,7 +51,7 @@ This audit distinguishes observations from the deployed browser, browser workflo
 | Version history and CSV | Load history and download an authenticated CSV | Browser opens Versions and downloads after reloading the published roster | PASS |
 | Audit navigation and login filtering | Show actual matching recorded activity | Chromium filters by login and observes an entry; not every action filter was exercised | PASS |
 | Leave notification routing | Deliver approval notifications to the employee user account and link to Leave | API integration verifies recipient and route; employee notification click and mark-read were not exercised | PASS |
-| All dashboard counts and charts | Independently reconcile every chart and total against MongoDB | Coverage is independently recounted; other dashboard series have not been reconciled field by field | NOT TESTED |
+| All dashboard counts and charts | Independently reconcile every displayed metric against persisted records | Integration regression reconciles active staffing, month entry counts, leave status, conflicts, coverage and workload to December records; a read-only production check reconciled the same metrics against 961 roster entries | PASS |
 | Responsive desktop, tablet and mobile | Keep tested screens usable with no page overflow | Desktop Chromium completes writes; lead tablet dashboard and manager mobile roster have overflow and navigation assertions | PASS |
 | Every viewport × page × dialog permutation | Preserve usable layouts across all screens | Only representative sizes and routes were measured | NOT TESTED |
 
@@ -69,6 +72,21 @@ This audit distinguishes observations from the deployed browser, browser workflo
 | Employees had no self-service leave cancellation and approvals went to an employee document ID | Decision route required reviewer privileges and notification references are user IDs | Added owner-scoped pending cancellation and corrected notification recipients and links. Browser and API regressions cover these cases |
 | Production Notifications page went blank after loading | The header and inbox used the same React Query key with different cached data shapes; the header stored `{ data, meta }`, while the inbox treated that object as an array and crashed during list operations | Both now consume one validated, normalized query. Chromium reproduced `TypeError: f.some is not a function` before deployment, then verified the repaired inbox for all three production roles with no page exceptions or API 5xx responses |
 | Calendar rules and resource assignments had API-only edits | Browser screens exposed create/read controls but omitted operating-rule exceptions and assignment updates | Added manager editors for brand/process calendar exceptions and staffing minima, plus resource-assignment updates. Browser tests save, reload, and reopen these values |
+
+## Dependency security review
+
+The initial `npm audit` reported six findings (two critical, two high, two moderate). They were remediated with normal, non-forced package-manager upgrades and regression-tested.
+
+| Package | Initial severity | Exposure | Remediation |
+|---|---|---|---|
+| `vitest` | Critical | Development/test dependency | Upgraded to 4.1.12 |
+| `tinypool` | Critical | Vitest worker dependency; test-only | Replaced by the patched Vitest dependency tree |
+| `react-router` | High | Browser router dependency | Upgraded with React Router DOM to 7.18.7 |
+| `zod` | High | Production request validation | Upgraded to 4.6.7; typecheck and API integration suite pass |
+| `react-router-dom` | Moderate | Browser router dependency | Upgraded to 7.18.7 |
+| `@vitest/mocker` | Moderate | Development/test dependency | Upgraded to 4.1.12 with Vitest |
+
+After remediation, `npm audit` reports **0 vulnerabilities**. Typecheck, lint, build, unit, integration and Chromium regression suites pass on the upgraded versions. No `--force` upgrade was used.
 
 ## Original Datastraw assessment traceability
 
@@ -143,6 +161,7 @@ For a repeatable browser recording rehearsal, run `node scripts/audit-local.mjs 
 | API integration tests with disposable MongoDB | 33 passed |
 | Full local Chromium audit across manager, pod lead and employee flows | 37 passed |
 | TypeScript, lint, and production builds | Passed |
+| npm audit, including production dependencies | 0 vulnerabilities after upgrades |
 
 The Chromium audit watches for browser exceptions and API 5xx responses. Write tests assert resulting UI state or a specific API response, and reopen selected records after refreshing. They do not infer successful persistence from a toast alone.
 

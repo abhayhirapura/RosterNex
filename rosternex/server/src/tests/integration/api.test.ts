@@ -88,12 +88,74 @@ describe('reference data', () => {
     expect(shifts.body.data.length).toBeGreaterThanOrEqual(3);
   });
 
-  it('returns dashboard metrics for current month', async () => {
-    const res = await request(app).get('/api/dashboard').set('Authorization', `Bearer ${managerToken}`);
-    expect(res.status).toBe(200);
-    expect(res.body.data.totals.activeEmployees).toBe(30);
-    expect(res.body.data.coverage).toHaveProperty('coveragePct');
-    expect(Array.isArray(res.body.data.workload)).toBe(true);
+  it('reconciles dashboard totals, coverage, conflicts and workload to persisted December data', async () => {
+    const headers = { Authorization: `Bearer ${managerToken}` };
+    const [dashboard, roster, employees, brands, pods, leaves] = await Promise.all([
+      request(app).get('/api/dashboard?year=2026&month=12').set(headers),
+      request(app).get('/api/rosters/by-month?year=2026&month=12').set(headers),
+      request(app).get('/api/employees?limit=200&status=active').set(headers),
+      request(app).get('/api/brands?limit=200&status=active').set(headers),
+      request(app).get('/api/pods').set(headers),
+      request(app).get('/api/leaves?limit=200').set(headers),
+    ]);
+    expect(dashboard.status).toBe(200);
+    expect(roster.status).toBe(200);
+    const { entries, blockingConflicts, warningConflicts } = roster.body.data;
+    const working = entries.filter((entry: { status: string }) => entry.status === 'working');
+    const weeklyOffs = entries.filter((entry: { status: string }) => entry.status === 'weeklyOff');
+    const leaveEntries = entries.filter((entry: { status: string }) => entry.status === 'leave');
+    const pendingLeaves = leaves.body.data.filter((leave: { status: string }) => leave.status === 'pending');
+    const today = new Date().toISOString().slice(0, 10);
+    const approvedLeaveToday = leaves.body.data.filter((leave: { status: string; startDate: string; endDate: string }) =>
+      leave.status === 'approved' && leave.startDate <= today && leave.endDate >= today);
+    const rosterLeaveToday = entries.filter((entry: { date: string; status: string }) =>
+      entry.date === today && (entry.status === 'leave' || entry.status === 'compOff'));
+    const onLeaveIds = approvedLeaveToday.length
+      ? new Set(approvedLeaveToday.map((leave: { employee: string | { _id: string } }) =>
+        typeof leave.employee === 'string' ? leave.employee : leave.employee._id))
+      : new Set(rosterLeaveToday.map((entry: { employee: string }) => entry.employee));
+    expect(dashboard.body.data.totals).toMatchObject({
+      activeEmployees: employees.body.data.length,
+      activeBrands: brands.body.data.length,
+      activePods: pods.body.data.filter((pod: { active: boolean }) => pod.active).length,
+      pendingLeaves: pendingLeaves.length,
+      employeesOnLeave: onLeaveIds.size,
+      workingEntries: working.length,
+      weeklyOffs: weeklyOffs.length,
+      leaveEntries: leaveEntries.length,
+    });
+    expect(dashboard.body.data.coverage).toMatchObject({
+      totalDemandUnits: roster.body.data.roster.metrics.totalDemandUnits,
+      filledDemandUnits: roster.body.data.roster.metrics.filledDemandUnits,
+      coveragePct: roster.body.data.roster.metrics.coveragePct,
+      month: '2026-12',
+      hasRoster: true,
+    });
+    expect(dashboard.body.data.conflicts).toEqual({
+      blocking: blockingConflicts,
+      warning: warningConflicts,
+    });
+
+    const activeEmployeeIds = new Set(employees.body.data.map((employee: { _id: string }) => employee._id));
+    const expectedWorkload = new Map<string, { units: number; days: Set<string> }>();
+    for (const entry of working) {
+      if (!activeEmployeeIds.has(entry.employee)) continue;
+      const current = expectedWorkload.get(entry.employee) ?? { units: 0, days: new Set<string>() };
+      current.units += entry.allocations.reduce((sum: number, allocation: { workloadUnits: number }) =>
+        sum + allocation.workloadUnits, 0);
+      current.days.add(entry.date);
+      expectedWorkload.set(entry.employee, current);
+    }
+    expect(expectedWorkload.size).toBeGreaterThan(0);
+    expect(dashboard.body.data.workload.length).toBe(Math.min(15, expectedWorkload.size));
+    for (const item of dashboard.body.data.workload) {
+      const expected = expectedWorkload.get(item.employeeId);
+      expect(expected).toBeDefined();
+      expect(item.units).toBeCloseTo(expected!.units);
+      expect(item.days).toBe(expected!.days.size);
+    }
+    expect(dashboard.body.data.workload.every((item: { units: number }, index: number, rows: { units: number }[]) =>
+      index === 0 || rows[index - 1].units >= item.units)).toBe(true);
   });
 });
 
