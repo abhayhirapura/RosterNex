@@ -22,7 +22,7 @@
 - Seed: `MONGODB_URI="<atlas-uri>" npm run seed` (creates demo data plus Dec 2026 and Feb 2027
   rosters). Re-running is idempotent; `FORCE=true` wipes and reseeds.
 
-Verified on 2026-12-03. The existing Render API remained healthy and Vercel deployed frontend commit `a9546bd` to the public alias. Chromium verified the production Notifications page and role-scoped routes after deployment. See [Testing](TESTING.md) for the smoke results.
+Verified on 2026-12-04. Vercel and Render deployed commit `0f0db46` to the public aliases. The API health check reported MongoDB connected; production API and Chromium smoke tests passed, including the Notifications page and role-scoped routes. GitHub Actions run [47260031218](https://github.com/abhayhirapura/RosterNex/actions/runs/47260031218) passed for this commit. See [Testing](TESTING.md) for the smoke results.
 
 > Render free services spin down after inactivity; the first request after idle can take
 > ~50 seconds.

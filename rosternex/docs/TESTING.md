@@ -78,7 +78,7 @@ The API smoke reads the seeded demo months and tests authorization and request h
 - Deterministic seeds make assertions on coverage/conflict counts stable.
 - CI order: `npm run typecheck && npm run lint && npm test && npm run test:e2e`.
 
-## Verification report · 2026-12-03
+## Verification report · 2026-12-04
 
 | Suite | Result | Scope |
 |---|---|---|
@@ -86,16 +86,17 @@ The API smoke reads the seeded demo months and tests authorization and request h
 | Vitest unit | 64 passed | Calendars, eligibility, generation, validation, backup ranking, and date math |
 | Vitest integration | 33 passed | Express API against disposable MongoDB |
 | Local Playwright | 37 passed | Chromium; manager, pod lead, employee, Notifications and management writes |
-| Production API smoke | 92 passed | Vercel alias and Render backend `962e2b6` |
-| Production Chromium smoke | 21 passed | Desktop, 390×844 mobile, and all three demo roles |
+| Production API smoke | 66 passed, 0 failed | Read-only checks against Vercel alias and Render backend |
+| Production Chromium smoke | 21 passed, 0 failed | Desktop, 390×844 mobile, and all three demo roles |
 | Production route audit | 0 failures | Manager, pod lead, employee, Notifications and permitted routes |
+| Dependency audit | 0 vulnerabilities | `npm audit` and `npm audit --omit=dev` |
 
-GitHub Actions passed for frontend commit `a9546bd`. [CI run 47155339952](https://github.com/abhayhirapura/RosterNex/actions/runs/47155339952)
+GitHub Actions passed for commit `0f0db46`. [CI run 47260031218](https://github.com/abhayhirapura/RosterNex/actions/runs/47260031218)
 
-Vercel deployed frontend commit `a9546bd` to the production alias. Chromium reproduced the pre-release Notifications crash (`TypeError: f.some is not a function`), then confirmed the deployed inbox works for all three roles with no client exceptions or API 5xx responses.
+Vercel and Render deployed commit `0f0db46` to the production aliases. Chromium reproduced the pre-release Notifications crash (`TypeError: f.some is not a function`), then confirmed the deployed inbox works for all three roles with no client exceptions or API 5xx responses.
 
-The public API reported MongoDB connected. Authenticated reads returned 30 active employees, 25 brands, and five active pods. Twenty brands have one primary employee and five have two or three. December 2026 showed 100% coverage, zero blocking conflicts, and 66 warnings. February 2027 showed 99.85% coverage and one intentional blocking conflict.
+The public API reported MongoDB connected. Authenticated reads returned 30 active employees, 25 brands, and five active pods. Twenty brands have one primary employee and five have two or three. December 2026 showed 100% coverage, zero blocking conflicts, and 66 warnings. February 2027 showed 99.85% coverage and one intentional blocking conflict. The production dashboard reconciliation matched persisted records, including 961 December roster entries.
 
 The live write workflow generated a roster in April 2029, verified same-pod manual edits and entry locks, exercised review and publication, and reopened the draft. Approving leave reduced coverage, created a gap with a persisted backup recommendation, and blocked approval. Removing the unavailable assignment and applying the recommended backup cleared the targeted gap. The March 2029 preliminary run and April 2029 final run used separate months, leaving test rosters, approved test leave, and audit history. The seeded showcase months were preserved.
 
-The security smoke verified allowed and rejected CORS preflights, response headers, unauthenticated export rejection, roster and leave scoping, cross-pod edit rejection, disabled demo account provisioning and deletion, and invalid request handling. Chromium verified role navigation, all five roster views, conflict filtering, audit history, and CSV download.
+The production API smoke verified allowed and rejected CORS preflights, response headers, unauthenticated export rejection, roster and leave scoping, cross-pod edit rejection, disabled demo account provisioning and deletion, and invalid request handling. It ran with `ROSTERNEX_SMOKE_MONTH` unset, avoiding the script's optional write workflow. Chromium verified role navigation, all five roster views, conflict filtering, audit history, and CSV download. The first browser smoke attempt timed out navigating to Conflict Center; the immediate rerun passed all 21 checks.
